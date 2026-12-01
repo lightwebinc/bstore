@@ -186,14 +186,16 @@ s3 s3api put-object --bucket $S3B --key photos/cat.bin --body obj.bin
 ```
 
 The gateway builds the closure (5 blobs and a root), takes a hold output
-minted ahead, sends the pieces to both providers' submit routes and the
-entry to both hosts, and answers `200` once both hosts took the entry.
+minted ahead, and answers `200` once the put is committed to its outbox.
+It then sends the pieces to both providers' submit routes and the entry to
+both hosts, in the background ([docs/s3.md](docs/s3.md), "Writes").
 Each provider checks the closure and the bounty and advertises at once.
 
 ## 7. The hold race
 
-The race is judged by the writer's own client. The gateway's identity is
-used by one process at a time, so stop the gateway first.
+The race is judged by the writer's own client. A running gateway judges and
+settles its own races in the background; to do it by hand here, stop the
+gateway first, since its identity is used by one process at a time.
 
 *Watch both providers pass their challenge, then pay them by rank.*
 
@@ -265,7 +267,8 @@ The challenge's outcome is published on the records topic, where anyone
 reads it. The renewal is answered by a successor advertisement that spends
 the old one, seven days later.
 
-The local chain has no arcade, so a provider takes each payment and holds
+The sandbox settles through the local chain's RPC, not through an arcade,
+so a provider takes each payment and holds
 it until it mines (a few seconds here). The challenge waits for that and
 sends the same payment again (`-held-wait`, default 10m), and the renewal
 answers `202 (paid ...)` and is made by the provider once the payment

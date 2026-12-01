@@ -32,7 +32,7 @@ Each number below is one of three kinds, said in its row:
 | A key, an entry's `meta` | 1,024 bytes, 2,048 bytes; an entry 8,192 bytes | contract |
 | `bstore put` | `-max`, default 2^43 bytes; a few 4 MiB blobs and one segment in memory while it streams | set |
 | S3 `PutObject`; a multipart object | 5 GiB; 100 GiB, 10,000 parts | set (`limits.max_object`, `limits.max_upload`) |
-| What a provider takes | `policy.max_object`, default 1 GiB | set |
+| What a provider takes | `policy.max_object`, default 4 GiB | set |
 
 ## A put
 
@@ -47,7 +47,7 @@ spending one mined funding output.
 | A 100 MiB put's funding | 26 piece outputs and one entry output: about 1.4 KB mined, about 140 satoshis of fee, plus each output's 1 satoshi of value (a carrier spends it and is never mined) | measured |
 | A 1 GiB put's funding | 257 piece outputs and one entry output: about 12.9 KB mined, 1,269 satoshis of fee and 258 of value | measured |
 | An entry carrier | 1,915 to 2,176 bytes of BEEF on a 16-output entry tree | measured (8 entries) |
-| A piece carrier | the blob plus about 1.2 KB and 49 bytes per output of its funding tree: about 4.3 KB over the blob on the default 64-output piece tree, so a 100 MiB put delivers about 0.1 % above its content to each provider | contract arithmetic |
+| A piece carrier | the blob plus about 1.2 KB and 49 bytes per output of its funding tree: about 13.7 KB over the blob on the command line's default 256-output piece tree and about 51 KB on the gateway's default 1,023-output one, so a 100 MiB put delivers about 0.3 % or 1.3 % above its content to each provider | contract arithmetic |
 | The hold output's transaction | 240 and 241 bytes, 100 satoshis of fee (the floor; 495 when measured at the older 1 satoshi a byte, floor 250), for one hold output (up to `hold_tree` a transaction when minted ahead: 1,024 by default and at most, about 49 bytes an output) | measured |
 | The bounty | the writer's choice; a provider races only if it is at least its `terms.min_bounty` (default 1,000) and an even share among `K` covers its `terms.renew_per_gib_day` (default 250) for the object's size and the retention: 5,250 satoshis for 1 GiB, a week, `K = 3` on the defaults, and 22,500 for 30 days; the test runs used 30,000 and 1,000 satoshis at 100 MiB, `t = 3`, `K = 3` | set by the writer |
 | A 100 MiB `PutObject` through the gateway | 7.9 s from the first byte to the `200`, with no block wait (hold outputs and funding trees minted ahead; staging hashed on several cores) | measured (v0.5.0; 9.8 s on v0.3.0) |
@@ -175,7 +175,7 @@ every host.
 | Native store | the content plus each root and branch node: 671,095,616 bytes for six 100 MiB and two 20 MiB objects | measured |
 | Segment hashes kept | 32 bytes per 4 KiB, 1/128 of the content (819,200 bytes for 100 MiB) | contract arithmetic |
 | A bridge's store | no bytes: it keeps segment hashes only, and reads samples from the incumbent | measured |
-| Quota | `quota_bytes`, default 64 GiB; unclaimed pieces an eighth of it, a quarter of that per writer, kept `unclaimed_seconds` (3,600) | set |
+| Quota | `quota_bytes`, default 128 GiB; unclaimed pieces an eighth of it, a quarter of that per writer, kept `unclaimed_seconds` (3,600) | set |
 | Every other bound | the provider's table ([provider.md](provider.md), Limits) | set |
 
 ## Hosts
@@ -185,7 +185,7 @@ every host.
 | Retention floors | a served chain's tokens for the host's life; anchored entries while named, then 31 days; entries no token names 7 days; advertisements, hold outputs, outcomes, front statements and sweep outpoints 31 days; retraction marks for served parties for life; everything else 24 hours ([host.md](host.md), Retention) | contract floors, set upward by `BSTORE_KEEP_DAYS`, `BSTORE_PENDING_DAYS`, `BSTORE_OTHER_HOURS` |
 | Priced questions | the host's `BSTORE_PRICES`: the test hosts priced `history` 5, `chain` 10, `export` 20, `outcome-history` 3, `outcome-history-of` 4 satoshis; every other class is free | set |
 | How long a written journal line may wait for its fsync (the Go module) | 100 ms (`BSTORE_JOURNAL_SYNC_MS`, 0 to 60000; 0 flushes each line before the admission completes, under the lookup service's lock): one fsync covers every line of the window, so a power loss loses at most the window and a process that dies loses nothing ([host.md](host.md)) | set |
-| What a directory host holds for a 100 MiB object | under 10 KB: the entry, the hold transaction, one advertisement a provider, the token's share | contract arithmetic |
+| What a directory host holds for a 100 MiB object | under 10 KB when the entry rides a small entry tree (about 2 KB of carrier on 16 outputs): the entry, the hold transaction, one advertisement a provider, the token's share. An entry carrier carries its funding tree, 49 bytes an output: about 51 KB on the gateway's default 1,023-output entry tree | contract arithmetic |
 
 ## Plane and unicast
 
@@ -203,10 +203,10 @@ holds the piece to its rules first, so the facade publishes only valid pieces
 (provider.md). Pieces are larger than a plane's open object bound, so the
 facade's site must publish as an authenticated source. A provider on the
 plane is fed by its own bridge; a provider that refuses a piece gets no second
-copy, so its quota has to hold what it serves. A 100 MiB put is about 104.9 MB to
-each provider either way; the difference is who sends it and who pays for the
-delivery: one publish and each receiver's delivery on the plane, one upload a
-provider in unicast.
+copy, so its quota has to hold what it serves. A 100 MiB put is its 104.9 MB of
+content and each carrier's overhead (A put, above) to each provider either
+way; the difference is who sends it and who pays for the delivery: one publish
+and each receiver's delivery on the plane, one upload a provider in unicast.
 
 ## Known limits
 
@@ -304,10 +304,7 @@ not do, stated so that nobody finds it by accident.
     - **no per-submitter limits:** the module cannot see who submits, and
       funding does not bound a stranger's carriers. A host that cannot
       accept that runs behind a plane or a front that limits submissions.
-11. **The blob topics carry nothing yet.** Pieces travel by unicast (Plane
-    and unicast, above), so a blob topic a host or a consumer subscribes
-    to is delivered nothing; a directory host should not subscribe to one.
-12. **A settlement remitted before it mines can stay unmined.** A
+11. **A settlement remitted before it mines can stay unmined.** A
     settlement at or below the acceptance threshold is remitted on arcade's
     word that the network took it (race state `remitted`). When the chain
     view serves no proof of it for an hour, the gateway's
@@ -317,29 +314,29 @@ not do, stated so that nobody finds it by accident.
     mines; its payees hold the writer's later remittances for confirmation
     until a mined settlement pays them at least what the lost one said
     (provider.md, Payment acceptance).
-13. **The incumbent in the tests is a stand-in.** The bridge is tested
+12. **The incumbent in the tests is a stand-in.** The bridge is tested
     against `internal/fakeuhrp` in bstore-bridge, written from the
     incumbent server's published HTTP descriptions, not against the
     incumbent server itself, whose wallet storage, chain services and
     advertisement broadcast reach only public networks.
-14. **Images are published per release.** The command, provider, host and
+13. **Images are published per release.** The command, provider, host and
     local chain images are published by a manual workflow once a release
     is tagged ([configuration.md](configuration.md#container-images)); in
     between, build them from a checkout (`make docker-build`, `make
     docker-build-host`).
-15. **The fees were measured at the older rate.** The sizes here were
+14. **The fees were measured at the older rate.** The sizes here were
     measured at 1 satoshi a byte, ten times the 100 satoshis per 1000
     bytes mainnet miners take. The default is now the network's rate,
     with a floor of 100 satoshis a transaction and a cap of 100 per 1000
     bytes (the `fee` setting), so every transaction under 1,000 bytes
     pays the floor; the fees quoted here are recomputed at that default
     from the measured sizes.
-16. **Funding is by import.** A pool takes coin through `fund -beef` (the
+15. **Funding is by import.** A pool takes coin through `fund -beef` (the
     BEEF the user's wallet hands over; it may not have mined yet) or
     `fund -txid` (a mined payment); `fund -from` and `rescan -from` find
     coinbase only (coinbase: only on a regtest chain you run, development
     and tests).
-17. **The chain view's "unspent" is trusted.** With no node, transactions
+16. **The chain view's "unspent" is trusted.** With no node, transactions
     and proofs from WhatsOnChain are checked, but its word that an output
     is unspent, or that a transaction is not known or not mined, is
     taken as given. A read goes on while the next token waits for its

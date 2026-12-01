@@ -378,7 +378,9 @@ arcade and a node view every payment is held until it mines.
 
 The same module exists in Go, `module/` in this repository, written to
 bcommon's engine-neutral contract (`github.com/lightwebinc/bcommon/module`)
-for a Go overlay host that carries the adapter: `tm_bstore_<bucket>` for
+for a Go overlay host that carries the adapter
+([overlay-engine](https://github.com/lightwebinc/overlay-engine) mounts
+it): `tm_bstore_<bucket>` for
 each bucket, `tm_bstoreblob_<bucket>` where the host's topics name one (it
 refuses everything, as above), `ls_bstore` for all of them with every class
 and the same answers, the journal `bstore-rows.jsonl` with the same lines,

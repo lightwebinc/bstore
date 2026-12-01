@@ -45,7 +45,8 @@ cd host && npm ci && cd ..
 make verify NODE=/path/to/node24
 ```
 
-`make verify` runs gofmt, vet, the dependency check, the TypeScript type
+`make verify` runs gofmt, vet, the dependency check, the third-party
+license check (`LICENSE-THIRD-PARTY` is current), the TypeScript type
 check, the vector check (the generator run in memory and compared byte for
 byte with the files) and both test suites, the page checks against their
 oracle included. `make vectors` rewrites the vectors; a change to them is a
@@ -187,9 +188,9 @@ WHATWG parser maps through UTS #46, the Go codec refuses (rule `url`) and the
 TypeScript twin, which runs the WHATWG parser itself, decides. The narrowing
 only ever refuses: the Go codec never admits an advertisement the SDK
 refuses. Hosts are the TypeScript twin's. The port follows the SDK's check
-as ts-stack's `@bsv/sdk` 2.8.10 has it; the SDK release bcommon pins does
-not carry it. What is frozen is this port as the vectors pin it, not a
-later SDK release.
+as ts-stack's `@bsv/sdk` 2.8.10 has it. What is frozen is this port as the
+vectors pin it, not the check a later SDK release ships (the release
+bcommon pins ships one, above).
 
 **Front statement urls.** The lexical rule of spec section 8.2, then the
 same WHATWG parse, with the narrowing made the rule: a host that is not

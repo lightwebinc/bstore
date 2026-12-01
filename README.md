@@ -30,7 +30,7 @@ set their own price per gigabyte per day. The bytes travel once, over a
 multicast plane, to every provider of the bucket, however many there are.
 bstore promises less and proves more.
 
-> The TypeScript host module under `host/` is frozen: bug fixes only. New behavior goes to its Go twin under `module/`, written to bcommon's `module` contract and mounted by a Go overlay engine ([docs/host.md](docs/host.md#the-go-module)). The `bstore-host` image runs the TypeScript module.
+> The TypeScript host module under `host/` is frozen: bug fixes only. New behavior goes to its Go twin under `module/`, written to bcommon's `module` contract and mounted by a Go overlay engine, [overlay-engine](https://github.com/lightwebinc/overlay-engine) ([docs/host.md](docs/host.md#the-go-module)). The `bstore-host` image runs the TypeScript module.
 
 ## Why a market
 
