@@ -216,7 +216,7 @@ contract.
 ```mermaid
 flowchart LR
   S["spec.md<br/>signed rules"] --> C["clarifications C1 to C31<br/>reword an open case"]
-  S --> A["amendment A1<br/>changes a signed rule, vectors regenerated"]
+  S --> A["amendments A1 and A2<br/>change a signed rule, vectors regenerated"]
   C --> V["golden vectors<br/>pin the reading"]
   A --> V
   V --> I["Go codec, TypeScript twin,<br/>host module, provider, gateway, command line"]

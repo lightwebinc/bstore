@@ -325,9 +325,10 @@ aws --endpoint-url https://s3.example.com s3 ls s3://photos-hmqzvtkwrx/photos/
 aws --endpoint-url https://s3.example.com s3api get-object --bucket photos-hmqzvtkwrx --key photos/cat.jpg cat.jpg
 ```
 
-A `200` on a put means the entry was taken, not that anyone holds the
-object yet. It reads back at once at the gateway that wrote it, and
-elsewhere once the owner anchors it. Every read is proven before a byte is
+A `200` on a put means the gateway holds the put durably and will deliver
+it, not that anyone holds the object yet. It reads back at once at the
+gateway that wrote it, and elsewhere once the owner anchors it. Every read
+is proven before a byte is
 sent. Conditional writes answer `501`, so a client that wants a lock (the
 Terraform S3 backend's `use_lockfile`) stops rather than believing it
 holds one. [s3.md](s3.md) has the compatibility matrix.
@@ -413,8 +414,9 @@ up the database and the state directory together ([host.md](host.md)).
 On the plane, a writer submits each piece and record once to its facade
 and every subscribed provider is delivered the pieces. In unicast the
 writer sends records to each host and pieces to each provider itself
-(`providers` for piece carriers, `uploads` for upload sessions). This
-version delivers pieces by unicast (limits.md, Plane and unicast).
+(`providers` for piece carriers, `uploads` for upload sessions). A home or
+a gateway that names a `facade` uses the plane; one that names none
+unicasts ([limits.md](limits.md), Plane and unicast).
 
 ## 14. The kill switch
 
@@ -436,11 +438,11 @@ Every bound, what each operation costs, and the known limits are in
 
 | Bound | Value |
 | --- | --- |
-| An object | at most 8 TiB; a provider takes 1 GiB by default |
+| An object | at most 8 TiB; a provider takes 4 GiB by default |
 | A bucket | 1,048,576 keys |
 | Anchoring | at most one token a block |
-| A 100 MiB put through the S3 gateway, on a test network | 19 to 26 s |
-| A gateway's races | settled through the command line with the gateway stopped |
+| A 100 MiB put through the S3 gateway, on a test network | 7.9 s to the `200` |
+| A gateway's races | judged, settled and reclaimed by the gateway in the background; by the command line, with the gateway stopped, when `race.off` is set |
 
 ## 16. If something goes wrong
 
@@ -449,7 +451,7 @@ Every bound, what each operation costs, and the known limits are in
 | exit 3, `incomplete` | something is still owed or a host answered what does not verify (named) | `bstore sync`, then the command again; `bstore due` |
 | `bucket new` exits 3 | the hosts do not carry the bucket yet | give the operators the `served` line; `bstore sync` once they do |
 | `bucket new` exits 1, refused | a host refused the first token | read the reason (`-v`); make a fresh bucket if it is the token's |
-| a put answers `503 SlowDown` | no hold output ready, or the entry not taken in time | wait and retry; the same write retried within an hour is answered from the entry already made, with no second entry |
+| a put answers `503 SlowDown` | the gateway could not commit it: no hold output ready, its outbox at its bound, or a limit reached (the message names which) | wait and retry |
 | `challenge` exits 2, cannot pay | the pool's change waits for a proof | `bstore sync` after a block, or fund the home |
 | `fund -txid` exits 3, not mined yet | the payment has no block yet | run it again after a block, or import the BEEF your wallet gave you (`fund -beef`) |
 | `fund` exits 1, pays nothing | the transaction does not pay this home's fund address | check the address `bstore fund` prints and the txid |

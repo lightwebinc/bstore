@@ -133,7 +133,7 @@ serves all three).
 | `bucket new NAME` | `-writers K1,K2` |
 | `bucket add BUCKET` | `-owner KEY`, `-id HEX` |
 | `bucket list` | none |
-| `anchor` | `-add-writer KEY` (repeatable), `-remove-writer KEY` (repeatable), `-dry-run`, `-no-wait` |
+| `anchor` | `-add-writer KEY` (repeatable), `-remove-writer KEY` (repeatable), `-hold-writer KEY` (repeatable), `-only-writer KEY` (repeatable; `-` for none), `-dry-run`, `-no-wait` |
 | `put KEY [FILE\|-]` | `-type MIME`, `-meta k=v` (repeatable), `-max BYTES` (default 2^43), `-bounty SATS`, `-t N`, `-k N`, `-retention SECONDS`, `-deadline BLOCKS`, `-check-c N`, `-no-bounty` |
 | `cp SRC DST` | `-to BUCKET`, and the bounty flags of `put` |
 | `rm KEY` | none |
@@ -145,6 +145,8 @@ serves all three).
 | `challenge KEY` | `-provider KEY`, `-c N` (default 30), `-budget SATS`, `-held-wait DURATION` (default 10m; how long a payment the provider holds for confirmation is waited on before it is sent again, 0 does not wait), `-nonce HEX`, `-front URL`, `-answerer KEY`, `-no-publish` |
 | `renew KEY` | `-provider KEY`, `-until UNIX` or `-days N`, `-budget SATS`, `-front URL` |
 | `kill` | `-confirm KILL`, `-yes` |
+| `payee key`, `payee settle LEDGER...` | `-out FILE` (`key`; `-` for standard output), `-in-flight N` (`settle`; default 16, at most 64) |
+| `cp`, `ls`, `rm` with an `s3://` argument, `bench put\|get` | `-endpoint URL`, `-region R` (default `us-east-1`), `-ca FILE`, `-insecure`, `-part SIZE` (default 64 MiB), `-conc N` (default 16), `-checksum crc32c\|crc64\|sha256\|none` (default `crc32c`), `-json`; `bench` also `-n N` (default 4), `-size SIZE` (default 256 MiB), `-keep` ([usage.md](usage.md), "An S3 client") |
 
 ### config.json
 
@@ -160,8 +162,6 @@ serves all three).
 | `uploads` | none | providers' public URLs: without a facade, a closure goes to each by BRC-167 upload session instead of as piece carriers, and the entry to the submit route at each URL's origin |
 | `quorum` | 1 | hosts that must take an entry when there is no facade |
 | `ca`, `fetch_private` | none, false | certificates trusted besides the system's; whether advertised URLs at loopback, private or link-local addresses are reached |
-| `read_memory_ms` | 0 | for how long a key's proof is reused while the bucket's token is unchanged; 0 asks a host for every read; at most 60000 ([s3.md](s3.md), "Reads") |
-| `keep_fetched` | false | whether an object a read fetched from an advertiser is kept in the local store ([s3.md](s3.md), "Reads") |
 | `bounty` | none | what a put asks for unless told otherwise: `satoshis`, `t`, `k`, `retention_seconds`, `deadline_blocks`, `check_c` |
 | `hold_ahead` | 16,384 | mined hold outputs of a bounty kept ready: the puts one block interval absorbs (27 a second on a ten-minute chain); each locks its bounty until its race ends, and a wallet too small fills what it can |
 | `race_window_seconds` | 3600 | the writer's race window |
@@ -227,7 +227,7 @@ time.
 The configuration's keys: `data`, `listen`, `tls_cert`, `tls_key`,
 `etag_md5`, `region`, `domain`, `chain`, `node`, `settle`, `rpc_user`, `rpc_pass`,
 `arcade_key`, `headers`, `headers_token`, `woc_key`, `woc_rate`, `hosts`,
-`facade`, `providers`, `local_provider`, `quorum`, `ca`, `fetch_private`, `keep_fetched`, `read_memory_ms`, `identities`,
+`facade`, `providers`, `read_only`, `local_provider`, `quorum`, `ca`, `fetch_private`, `keep_fetched`, `read_memory_ms`, `identities`,
 `access_keys`, `buckets`, `bounty`, `hold_ahead`, `hold_tree`, `limits.*`,
 `piece_tree`, `entry_tree`, `piece_ahead`, `entry_ahead`, `piece_workers`, `fee`,
 `fee_sat_per_byte`, `fee_floor`, `mainnet`, `refuse_unmined`, the
@@ -257,7 +257,7 @@ The configuration's keys: `data`, `listen`, `tls_cert`, `tls_key`,
 `unclaimed_bytes`, `unclaimed_seconds`, `policy.*`, `terms.*`,
 `limits.*`, `tree_count`, `tree_sats`, `fee`, `fee_sat_per_byte`,
 `fee_floor`, `mainnet`, `refuse_unmined`, `trusted_proxies`, `feeders`,
-`feed_listen`, `metrics_listen`, `pprof_listen` and the `accept_` keys. `chain`, `settle` and `headers`
+`feed_listen`, `engine_topics`, `engine_topics_ttl_seconds`, `metrics_listen`, `pprof_listen` and the `accept_` keys. `chain`, `settle` and `headers`
 default to the zero-infrastructure profile for the network `mainnet`
 selects; a busy provider needs `woc_key` or a node.
 
@@ -272,7 +272,9 @@ Environment variables of an overlay host loading the module, all
 `CHAIN`, `woc:main` or `woc:test`, with `WOC_KEY`, for a host with no
 node), `ACCEPT_THRESHOLD_SATS`, `ACCEPT_PAYER_LIMIT`, `ACCEPT_TOTAL_LIMIT`,
 `ACCEPT_WINDOW` and `ACCEPT_WATCH`, with the host's own `OVERLAY_*`
-settings. Defaults and meanings: [host.md](host.md#configuration).
+settings. The Go module reads one more, `JOURNAL_SYNC_MS`
+([host.md](host.md#the-go-module)). Defaults and meanings:
+[host.md](host.md#configuration).
 
 ## devchain
 
@@ -300,7 +302,7 @@ an address of somebody's deployment.
 | `ghcr.io/lightwebinc/bstore` | `docker build .` | `bstore` | 9000 (`s3d run`) | `/home/nonroot/.bstore` (a home), `/var/lib/bstore-s3d` |
 | `ghcr.io/lightwebinc/bstore-provider` | `--target provider` | `bstore-provider` | 8095 | `/var/lib/bstore-provider` |
 | `ghcr.io/lightwebinc/bstore-devchain` | `--target devchain` | `devchain -journal /var/lib/devchain/journal` | 8080 | `/var/lib/devchain`, `/certs` |
-| `ghcr.io/lightwebinc/bstore-host` | `-f host/Dockerfile --build-arg REFERENCE_HOST_IMAGE=...` | the reference host with the module | the host's | `BSTORE_STATE_DIR` |
+| `ghcr.io/lightwebinc/bstore-host` | `-f host/Dockerfile --build-arg REFERENCE_HOST_IMAGE=...` | the reference host with the module | the host's | `/var/lib/bstore` (the image sets `BSTORE_STATE_DIR` to it) |
 
 Each image carries the licenses under `/usr/share/doc/bstore/` (`LICENSE`,
 `NOTICE`, `LICENSE-THIRD-PARTY`). A named volume mounted on a state

@@ -59,7 +59,7 @@ flowchart LR
 | The S3 gateway | `bstore s3d` | one home per writer identity, a local store of its own writes, pending entries | as a home; S3 clients by their access keys |
 | A provider | `bstore-provider` | the closures it chose to hold, its advertisements, its payment ledger | its header source and chain view; a writer's pieces only once checked |
 | A bridge | `bstore-bridge` (its own repository) | segment hashes only; the incumbent keeps the bytes | the incumbent's answers, each checked against the closure |
-| A host | an overlay host loading `host/bundle/bstore-module.js` (or the `bstore-host` image) | the bucket's records topic: tokens, entries, advertisements, outcomes, front statements | its header source |
+| A host | an overlay host loading `host/bundle/bstore-module.js` (or the `bstore-host` image), or a Go overlay host mounting `module/` ([host.md](host.md#the-go-module)) | the bucket's records topic: tokens, entries, advertisements, outcomes, front statements | its header source |
 | The chain | a chain view (WhatsOnChain by default, or a node's asset API), a settlement leg (GorillaPool's arcade by default), a header source (WhatsOnChain by default) | mined funding trees, hold outputs, bucket tokens, advertisements, settlements | |
 
 Nobody is believed on their word. A host is a replica of records anyone
@@ -167,7 +167,7 @@ flowchart LR
 
 Every mined transaction is paid from the pool of the identity that makes
 it. A pool is funded by paying the identity's fund address from the user's
-own wallet and importing the payment with `fund -txid`
+own wallet and importing the payment with `fund -beef` or `fund -txid`
 ([examples.md](examples.md)). Carriers are never mined: a put costs its
 funding outputs, the hold output's transaction and the bounty, not block
 space for its bytes. [limits.md](limits.md) gives measured sizes and fees.
@@ -216,6 +216,7 @@ bstore challenge albums/photo.jpg -provider 02... -c 30
 | `cmd/bstore-provider` | the provider's command |
 | `cmd/devchain` | the local stand-in chain of the development sandbox (bcommon `testchain` over HTTP) |
 | `cmd/vectors` | writes and checks the golden vectors under `testdata/vectors` |
+| `cmd/perfcorpus` | builds a replayable set of real records for load tests (tests only) |
 | `storerec` | the byte-level contract: records, entries, pieces, outcomes, front statements, challenges, the key map, settlement, advertisements, a reader's checks |
 | `provider` | the provider: receiving, checking, the hold policy, advertising, challenges, renewals, settlement, serving |
 | `backend` | the hold-backend interface (frozen) and the native content-addressed store |
