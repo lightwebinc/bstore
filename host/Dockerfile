@@ -22,7 +22,7 @@ ARG REFERENCE_HOST_IMAGE=set-the-reference-host-image-build-arg
 # The bundle is JavaScript, the same bytes on every platform, so it is
 # built once on the build machine's own platform; the final stage only
 # copies files onto the host image, so an arm64 image needs no emulation.
-FROM --platform=$BUILDPLATFORM node:24@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623 AS bundle
+FROM --platform=$BUILDPLATFORM node:24@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f AS bundle
 WORKDIR /src/host
 COPY host/package.json host/package-lock.json ./
 COPY host/vendor ./vendor
