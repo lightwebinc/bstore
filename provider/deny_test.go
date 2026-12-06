@@ -169,13 +169,19 @@ type denyRig struct {
 }
 
 func newDenyRig(t *testing.T, lines ...string) *denyRig {
+	return newDenyRigTick(t, 0, true, lines...)
+}
+
+// newDenyRigTick is newDenyRig with the background's pace (an hour keeps
+// it out of a test that drives denyPass itself) and funding.
+func newDenyRigTick(t *testing.T, tick time.Duration, fund bool, lines ...string) *denyRig {
 	r := &denyRig{rig: newRig(t)}
 	r.path = filepath.Join(t.TempDir(), "deny")
 	writeDeny(t, r.path, lines...)
 	r.cfg = r.config(filepath.Join(t.TempDir(), "p"))
 	r.cfg.DenyFile = r.path
 	r.cfg.DenyGraceSeconds = 3600
-	r.p = r.startWith(r.cfg, true, Options{FreshSpends: true, Now: func() time.Time { return time.Now().Add(time.Duration(r.skew.Load())) }})
+	r.p = r.startWith(r.cfg, fund, Options{FreshSpends: true, Tick: tick, Now: func() time.Time { return time.Now().Add(time.Duration(r.skew.Load())) }})
 	return r
 }
 

@@ -407,13 +407,16 @@ a web node, a zone renderer and a provider on one host. One entry a line;
 everything from a `#` on is a comment, and blank lines are skipped. The
 file is read again when its time or size changes (within a background
 pass); it must exist at start, and a list that later cannot be read leaves
-the last one in force.
+the last one in force. An entry taken off the list counts as off only once
+the list has stayed the same for a pass, so a list read half written does
+not start a grace again; write it to a new file and rename it over the old
+one all the same.
 
 | Entry | Refuses |
 | --- | --- |
 | `root:<hex>` | an object by its closure root |
-| `sha256:<hex>` | an object by its content hash (the entry's, the web node's `ETag`) |
-| `owner:<key>` | every object an entry of this writer key names (66 hex digits). The provider sees an entry's writer, not the bucket's owner: the owner's own puts are refused by it, a writer's by the writer's key |
+| `sha256:<hex>` | an object by its content hash, the SHA-256 of its bytes. It is the web node's `ETag` only when the gateway's `etag_md5` is off and the writer set no `ETag` of its own |
+| `owner:<key>` | every entry of this writer key (66 hex digits): those entries are not held, and are declined after the grace. A root is refused as a whole (below) only when every held or undecided entry of it is a refused key's: a root another writer holds too stays, so a refused key cannot have another writer's object dropped by sending an entry for it. The provider sees an entry's writer, not the bucket's owner: the owner's own puts are refused by the owner's key, another writer's by that writer's key |
 | `h:<hex>` | any entry above by the SHA-256 of its text, `kind:value` in lower case (bweb's `bweb abuse hash`), so a list of the worst content can be shared without being a directory of it |
 
 `site:` and `host:` (a web node's) and `origin:`, `domain:` and `key:` (a
@@ -430,12 +433,28 @@ and no new entry for it is held (the entry waits). After
 declined (`refused by this provider's deny list`) and its pieces dropped; an
 entry removed within the grace costs no data, and the root carries on as
 before. When each root was first refused is kept in `refused.json`, so a
-restart does not start the grace again.
+restart does not start the grace again; without `deny_file` that file is
+not acted on (a start logs that it was ignored), so withdrawing the list
+withdraws every refusal. A corrupt `refused.json` is logged and started
+afresh.
+
+An advertisement transaction minted for several roots (`limits.ad_batch`)
+is published whole: it is withheld from the hosts only when every root it
+carries is refused, and a refused root's output in a transaction that also
+carries a root not refused is published with it (it is mined already, and
+runs out on its own). A front (`backend: bridge`) refuses as the native
+backend does, but the advertiser's copy of a root it handed over is outside
+the deny list: the backend has no delete, so the advertiser's operator
+refuses it on its own side.
 
 It binds no other provider, and reclaims or refunds nothing: a provider
 that stops holding what it was paid to hold fails the next challenge and
-loses the next race, as any provider that stops does. Each root refused,
-and each read, challenge and renewal refused, is counted in
+loses the next race, as any provider that stops does. A renewal paid for
+and not yet made when its root is refused is not made, and the payment is
+kept, on the same terms: it is dropped with the root, with no note to the
+payer. Each root refused,
+each entry refused by its writer's key, and each read, challenge and
+renewal refused, is counted in
 `bstore_refused_total{by}` (`root`, `sha256`, `owner`, or `h` for a hashed
 entry); a root refused or dropped is logged with the entry that matched,
 and one taken off the list is logged as kept.

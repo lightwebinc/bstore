@@ -409,9 +409,7 @@ func New(ctx context.Context, cfg *Config, opts Options) (*Provider, error) {
 			p.metrics.preset("bstore_refused_total", "by="+by)
 		}
 	}
-	if p.refusing, err = loadRefusing(p.refusedFile()); err != nil {
-		return nil, fmt.Errorf("refused.json: %w", err)
-	}
+	p.refusing = p.loadRefusing()
 	l := cfg.Limits
 	p.auth, err = auth104.New(ctx, auth104.Config{
 		Wallet: w, MaxSessions: l.Sessions, SessionTTL: time.Duration(l.SessionTTLSeconds) * time.Second,
