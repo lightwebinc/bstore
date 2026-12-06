@@ -134,6 +134,10 @@ func (p *Provider) mintAd(ctx context.Context, root [32]byte, until uint64) (pa 
 		p.mu.Unlock()
 		return none, nil, nil, false, errors.New("the closure is not held verified")
 	}
+	if by, entry := p.refusalLocked(rootHex); by != "" {
+		p.mu.Unlock()
+		return none, nil, nil, false, fmt.Errorf("refused by deny entry %s", entry)
+	}
 	if p.minting[rootHex] {
 		p.mu.Unlock()
 		return none, nil, nil, false, errAdPending
@@ -457,9 +461,10 @@ const maxOutboxSends = 8
 func (p *Provider) publishDue(ctx context.Context) {
 	p.mu.Lock()
 	now := p.now().Unix()
+	withheld := p.withheldLocked()
 	var due []Outgoing
 	for _, o := range p.st.Outbox {
-		if o.Next <= now {
+		if o.Next <= now && !withheld[o.Txid] {
 			due = append(due, o)
 		}
 	}

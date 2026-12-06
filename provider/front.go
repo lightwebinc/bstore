@@ -52,6 +52,10 @@ func (p *Provider) frontAdvertise(ctx context.Context, root [32]byte, until uint
 		p.mu.Unlock()
 		return nil, errors.New("the closure is not held verified")
 	}
+	if by, entry := p.refusalLocked(rootHex); by != "" {
+		p.mu.Unlock()
+		return nil, fmt.Errorf("refused by deny entry %s", entry)
+	}
 	if h.Handed && h.Ad != nil && h.Ad.Expiry >= until {
 		prev := *h.Ad
 		p.mu.Unlock()

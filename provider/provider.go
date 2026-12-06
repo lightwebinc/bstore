@@ -252,6 +252,12 @@ type Provider struct {
 	// rechecked is when each damaged root was last looked at again, for a
 	// front (under mu).
 	rechecked map[string]time.Time
+	// deny is the operator's deny list (deny.go), nil without deny_file;
+	// refusing are the roots it refuses, each with when it was first
+	// refused (under mu), and denyGen the list's load last applied.
+	deny     *denyList
+	refusing map[string]int64
+	denyGen  uint64
 	// dirty is a change to the state not saved yet (under mu): pieces and
 	// funding records are saved with the next background pass.
 	dirty bool
@@ -394,6 +400,17 @@ func New(ctx context.Context, cfg *Config, opts Options) (*Provider, error) {
 	}
 	if p.ledger, err = openLedger(cfg.Data, opts.Now, refused); err != nil {
 		return nil, err
+	}
+	if cfg.DenyFile != "" {
+		if p.deny, err = openDenyList(cfg.DenyFile); err != nil {
+			return nil, fmt.Errorf("deny_file: %w", err)
+		}
+		for _, by := range denyActs {
+			p.metrics.preset("bstore_refused_total", "by="+by)
+		}
+	}
+	if p.refusing, err = loadRefusing(p.refusedFile()); err != nil {
+		return nil, fmt.Errorf("refused.json: %w", err)
 	}
 	l := cfg.Limits
 	p.auth, err = auth104.New(ctx, auth104.Config{

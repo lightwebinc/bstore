@@ -184,9 +184,18 @@ func (p *Provider) handleObject(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	h := p.st.Holdings[rootHex]
 	ok := h != nil && h.Verified && !h.Damaged
+	var by string
+	if ok {
+		by, _ = p.refusalLocked(rootHex)
+	}
 	p.mu.Unlock()
 	if !ok || !p.inClosure(rootHex, obj) {
 		http.NotFound(w, r)
+		return
+	}
+	if by != "" {
+		p.refusedAnswer(by)
+		writeRefused(w)
 		return
 	}
 	if ok, retry := p.limits.objects.Take(auth104.AddressKey(p.clientAddr(r))); !ok {

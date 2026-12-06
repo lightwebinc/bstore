@@ -93,6 +93,10 @@ func (p *Provider) challengeAnswer(ctx context.Context, r *http.Request, body []
 		return auth104.Error(http.StatusServiceUnavailable, "ERR_NODE", "the node did not answer")
 	}
 	rootHex := hex.EncodeToString(q.Root[:])
+	if by, _ := p.refusal(rootHex); by != "" {
+		p.refusedAnswer(by)
+		return auth104.Error(http.StatusUnavailableForLegalReasons, "ERR_REFUSED", refusedMessage)
+	}
 	if _, err := storerec.AnswerCheck(raw, uint64(tip), p.headerAt(ctx), p.own); err != nil {
 		switch {
 		case errors.Is(err, storerec.ErrSeed):

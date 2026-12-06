@@ -131,6 +131,13 @@ type Config struct {
 	// EngineTopicsTTLSeconds is that ask's lifetime; it is asked again at
 	// half of it. Zero is 600; the engine bounds it.
 	EngineTopicsTTLSeconds uint64 `json:"engine_topics_ttl_seconds,omitempty"`
+	// DenyFile, when set, is the operator's deny list: the bweb web node's
+	// format, read again when it changes (deny.go). It must exist at start.
+	// DenyGraceSeconds is how long a refused root's pieces are kept before
+	// they are dropped (default a day): an entry removed within it costs
+	// no data.
+	DenyFile         string `json:"deny_file,omitempty"`
+	DenyGraceSeconds uint64 `json:"deny_grace_seconds,omitempty"`
 	// Accept is the payment acceptance rule (accept_threshold_sats and the
 	// other accept_ keys, docs/provider.md).
 	acceptcfg.Config
@@ -380,6 +387,9 @@ func (c *Config) defaults() {
 	if l.UploadSessionSeconds == 0 {
 		l.UploadSessionSeconds = 3600
 	}
+	if c.DenyGraceSeconds == 0 {
+		c.DenyGraceSeconds = 86400
+	}
 	if c.TreeCount == 0 {
 		c.TreeCount = 1023
 	}
@@ -461,6 +471,9 @@ func (c *Config) Check() error {
 	}
 	if c.Backend == "bridge" && c.Policy.AnswerInline != nil && *c.Policy.AnswerInline {
 		return errors.New("policy.answer_inline: a front answers every sample by reference (spec section 7.5)")
+	}
+	if c.DenyFile != "" && !filepath.IsAbs(c.DenyFile) {
+		return errors.New("deny_file must be an absolute path")
 	}
 	if c.Export != "" && !filepath.IsAbs(c.Export) {
 		return errors.New("export must be an absolute directory")

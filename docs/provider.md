@@ -399,6 +399,47 @@ Each object is read whole and hashed before a byte is sent, so bytes that
 went bad on disk are never served; such a root is marked damaged. Nodes are
 `application/vnd.bsv.chirp-node`, blobs `application/octet-stream`.
 
+### Refusing: the deny list
+
+An operator may refuse objects by its own policy: `deny_file` names a deny
+list, off by default. It is the bweb web node's list, so one file can serve
+a web node, a zone renderer and a provider on one host. One entry a line;
+everything from a `#` on is a comment, and blank lines are skipped. The
+file is read again when its time or size changes (within a background
+pass); it must exist at start, and a list that later cannot be read leaves
+the last one in force.
+
+| Entry | Refuses |
+| --- | --- |
+| `root:<hex>` | an object by its closure root |
+| `sha256:<hex>` | an object by its content hash (the entry's, the web node's `ETag`) |
+| `owner:<key>` | every object an entry of this writer key names (66 hex digits). The provider sees an entry's writer, not the bucket's owner: the owner's own puts are refused by it, a writer's by the writer's key |
+| `h:<hex>` | any entry above by the SHA-256 of its text, `kind:value` in lower case (bweb's `bweb abuse hash`), so a list of the worst content can be shared without being a directory of it |
+
+`site:` and `host:` (a web node's) and `origin:`, `domain:` and `key:` (a
+zone renderer's) are passed over. Any other line is a problem: logged once
+a load with its line number, counted in `bstore_deny_problems`; every other
+line applies.
+
+A refused root is answered `451` (a stated refusal, never a `404` that
+reads as loss) on the object route, and `451 ERR_REFUSED` on a challenge or
+a renewal, before any payment; it is not advertised or renewed, its mined
+advertisement is not published to the hosts, its export view is removed,
+and no new entry for it is held (the entry waits). After
+`deny_grace_seconds` on the list (a day by default) its entries are
+declined (`refused by this provider's deny list`) and its pieces dropped; an
+entry removed within the grace costs no data, and the root carries on as
+before. When each root was first refused is kept in `refused.json`, so a
+restart does not start the grace again.
+
+It binds no other provider, and reclaims or refunds nothing: a provider
+that stops holding what it was paid to hold fails the next challenge and
+loses the next race, as any provider that stops does. Each root refused,
+and each read, challenge and renewal refused, is counted in
+`bstore_refused_total{by}` (`root`, `sha256`, `owner`, or `h` for a hashed
+entry); a root refused or dropped is logged with the entry that matched,
+and one taken off the list is logged as kept.
+
 ### Settlement
 
 `POST <front>/settle` with a BRC-29 remittance (spec sections 9.5 and
@@ -618,7 +659,8 @@ the copy outside it, then removes the logs the checkpoint covers. Nothing
 on the hold path or the feed writes the state whole: a large state written
 whole on every change queued everything behind the write. A data directory
 from before the log loads as it is: the checkpoint, then the rows under
-`ads/`, which the first checkpoint drops.
+`ads/`, which the first checkpoint drops. `refused.json` keeps when each
+root the deny list refuses was first refused.
 
 ### Configure
 
@@ -683,6 +725,8 @@ GorillaPool's public arcade.
 | `engine_topics_ttl_seconds` | 600 | that ask's lifetime, at most 604800 (a week); the engine bounds it too (`OVERLAY_TOPICS_DYNAMIC_MAX_TTL_SECONDS`) |
 | `metrics_listen` | none | where `/metrics` is served; it is served nowhere else |
 | `pprof_listen` | none | where Go's `net/http/pprof` is served; a loopback address, since the profiles are the process's internals |
+| `deny_file` | none | the operator's deny list, an absolute path; it must exist at start ([Refusing](#refusing-the-deny-list)) |
+| `deny_grace_seconds` | 86400 | how long a refused root is kept before its pieces are dropped |
 | `accept_threshold_sats` | 25000000 | the largest payment taken on the network's acceptance; above it, held until mined; 0 holds every payment |
 | `accept_payer_limit`, `accept_total_limit` | one and ten thresholds | satoshis taken fast and not yet mined, per payer and in all |
 | `accept_window_seconds` | 3600 | how long a fast payment counts against the limits unless it mines first |
@@ -813,7 +857,8 @@ whether its segment leaves come `carried` from the gateway or are to be
 `bstore_provider_closure_checks_total{mode}`, `bstore_provider_walk_reads_total`
 (objects a closure walk read back from the store),
 `bstore_provider_deletes_total` (puts a delete ended),
-`bstore_provider_released_total` (roots whose waiting pieces were dropped), and the
+`bstore_provider_released_total` (roots whose waiting pieces were dropped),
+`bstore_refused_total{by}` and `bstore_deny_problems` (with `deny_file`), and the
 gauges `bstore_provider_holdings`, `bstore_provider_store_bytes`,
 `bstore_provider_sessions`, `bstore_provider_pool_satoshis`.
 
