@@ -77,6 +77,7 @@ func (p *Provider) background(ctx context.Context) {
 			}()
 		default:
 		}
+		p.denyPass()
 		p.confirmHeld(ctx)
 		p.makeOwed(ctx)
 		p.recheckDamaged(ctx)

@@ -46,6 +46,7 @@ func (p *Provider) renew(ctx context.Context, r *http.Request, body []byte, who 
 	h := p.st.Holdings[req.Root]
 	var size, expiry uint64
 	ok := h != nil && h.Verified && !h.Damaged && h.Ad != nil
+	by, _ := p.refusalLocked(req.Root)
 	pending := false
 	if ok {
 		size, expiry = h.Size, h.Ad.Expiry
@@ -55,6 +56,9 @@ func (p *Provider) renew(ctx context.Context, r *http.Request, body []byte, who 
 	}
 	p.mu.Unlock()
 	switch {
+	case ok && by != "":
+		p.refusedAnswer(by)
+		return auth104.Error(http.StatusUnavailableForLegalReasons, "ERR_REFUSED", refusedMessage)
 	case !ok:
 		return auth104.Error(http.StatusNotFound, "ERR_NOT_HELD", "this provider holds no advertised root of that hash")
 	case pending:

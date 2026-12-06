@@ -250,6 +250,12 @@ func (p *Provider) evaluate(ctx context.Context, rootHex string, v verified) err
 // for the while: a second entry naming the output, in another worker,
 // waits for this decision. It returns an error only when the run is over.
 func (p *Provider) decideEntry(ctx context.Context, rootHex string, e *EntryRec) error {
+	// A refused root, or a refused writer's entry, takes no new hold: the
+	// entry waits, and is declined at the end of the deny list's grace, or
+	// decided as any is once it is off the list (denyPass).
+	if by, _ := p.entryRefusal(e); by != "" {
+		return nil
+	}
 	if e.Hold != nil {
 		op := e.Hold.Outpoint()
 		p.mu.Lock()
