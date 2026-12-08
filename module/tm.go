@@ -36,14 +36,16 @@ var AdmitKinds = []string{"entry", "outcome", "front", "bucket-token", "mined", 
 // each once.
 const RecentAdmissions = 4096
 
-// Refused is raised for every refusal. The engine counts it as a failed
-// topic for this submission and stores nothing.
-type Refused struct {
-	Reason string
-	Detail string
-}
+// Refused is raised for every refusal, so the engine stores nothing and
+// marks nothing spent (bcommon module.Refused). A host answers a final one
+// as a refusal of the object (400) and catch-up does not ask again; one
+// that is not yet (NotYet) is answered as "send it again" (503).
+type Refused = bmodule.Refused
 
-func (r *Refused) Error() string { return "bstore: refused, " + r.Reason + ": " + r.Detail }
+// notYet are the reasons that are not final, whatever the bytes say:
+// a proof the host's headers do not reach yet, or a
+// sweep that is not mined yet, verifies later.
+var notYet = map[string]bool{"unmined": true}
 
 // ErrNoSubmission is a host that hands the manager a parsed BEEF without
 // the submission's bytes (bcommon module.WithSubmission): the manager
@@ -125,7 +127,12 @@ func (t *RecordsTopicManager) Admit(ctx context.Context, raw []byte, held []int)
 		t.host.Metrics().Inc("bstore_refused_total", map[string]string{"reason": reason}, 1)
 		detail := strings.TrimPrefix(err.Error(), "storerec: ")
 		t.host.Log("tm_bstore refused", map[string]any{"topic": t.Topic, "reason": reason, "detail": detail})
-		return overlay.AdmittanceInstructions{}, &Refused{Reason: reason, Detail: detail}
+		if reason == "host-config" {
+			// A fault of this host (a bound below its floor, a previous
+			// coin out of range), not a verdict on the object.
+			return overlay.AdmittanceInstructions{}, err
+		}
+		return overlay.AdmittanceInstructions{}, &Refused{App: "bstore", Reason: reason, Detail: detail, NotYet: notYet[reason]}
 	}
 	t.count(string(a.Kind), chainhash.Hash(a.Txid).String())
 	ai := overlay.AdmittanceInstructions{OutputsToAdmit: make([]uint32, 0, len(a.Outputs)), CoinsToRetain: make([]uint32, 0, len(a.Retain))}
@@ -249,7 +256,7 @@ func NewBlobTopicManager(topic string, host bmodule.Host) (*BlobTopicManager, er
 // IdentifyAdmissibleOutputs implements module.TopicManager: refused, piece.
 func (t *BlobTopicManager) IdentifyAdmissibleOutputs(context.Context, *transaction.Beef, *chainhash.Hash, []uint32) (overlay.AdmittanceInstructions, error) {
 	t.host.Metrics().Inc("bstore_refused_total", map[string]string{"reason": "piece"}, 1)
-	return overlay.AdmittanceInstructions{}, &Refused{Reason: "piece", Detail: "a host admits nothing on a blob topic: pieces go to providers"}
+	return overlay.AdmittanceInstructions{}, &Refused{App: "bstore", Reason: "piece", Detail: "a host admits nothing on a blob topic: pieces go to providers"}
 }
 
 // IdentifyNeededInputs implements module.InputIdentifier.
