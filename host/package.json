@@ -1,6 +1,6 @@
 {
   "name": "@lightwebinc/bstore-host",
-  "version": "0.45.0",
+  "version": "0.46.0",
   "private": true,
   "description": "The bstore record layer in TypeScript: the bucket record, object entry, piece, outcome and front statement codecs, challenge requests and responses, the key map and its contexts, the proof tree, settlement, BRC-26 advertisements, lookup questions, the topic manager's transaction rules and a reader's checks, held to the Go codec's vectors, and tm_bstore with ls_bstore as a module an overlay host loads by path",
   "license": "Apache-2.0",
@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@bsv/sdk": "4.1.2",
-    "@lightwebinc/bcommon": "file:vendor/lightwebinc-bcommon-0.46.1.tgz"
+    "@lightwebinc/bcommon": "file:vendor/lightwebinc-bcommon-0.48.0.tgz"
   },
   "devDependencies": {
     "@bsv/overlay": "2.8.0",

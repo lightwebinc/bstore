@@ -5,6 +5,30 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+## 0.46.0 - 2026-12-08
+
+### Changed
+
+- bcommon v0.48.0 (was v0.46.1). The ranking, the settlement rule and the
+  payout derivation are bcommon's `race` package, which every paid race of
+  the platform shares; `storerec` keeps its names (`Rank`, `Settle`,
+  `Payouts`, `TieKey`, `DerivationPrefix`, `DerivationSuffix`, `Ad`,
+  `Candidate`, `Settlement`, `Payee`) and they compute what they did, value
+  for value. A provider's check of a remittance and its scan of a hold
+  output's spend, and a writer's settlement and reclaim transactions, are
+  that package's too. Nothing on the wire and no payee output changes.
+- A settlement's fee is measured on the signed transaction by bcommon
+  `mint`'s fee loop, where it was priced from an estimated size, and a fee
+  coin's change below the dust threshold is left to the fee instead of
+  kept as an output. Payee outputs, their order and their values are
+  unchanged.
+- A provider answers a remittance `503` with `Retry-After` when its own
+  headers did not answer, where it answered `400`. A writer took the `400`
+  as the payee's refusal and never sent that remittance again; it sends
+  again on a `503` (frozen.md, row C33).
+- A payout scan that the provider's wallet could not answer looks again,
+  where it recorded the spend as paying the provider nothing.
+
 ### Removed
 
 - The `chaincfg` package, which held aliases of bcommon's `chaincfg` for two

@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -300,18 +299,21 @@ func (r *Race) Passed() []*Cand {
 // to the lower tie key of the advertisement first seen (spec section 9.4,
 // storerec.TieKey).
 func (r *Race) Ranked() []*Cand {
-	out := slices.Clone(r.Cands)
-	keys := make(map[*Cand][32]byte, len(out))
-	for _, c := range out {
-		keys[c] = r.tieKey(c.First, c.FirstVout)
+	// storerec.Rank is the rule; an advertiser is one candidate here
+	// already (sight keeps one a key), so its "each advertiser once" drops
+	// nothing, and the key is passed as the label it is recorded under.
+	by := make(map[*storerec.Ad]*Cand, len(r.Cands))
+	cands := make([]storerec.Candidate, 0, len(r.Cands))
+	for _, c := range r.Cands {
+		h, _ := parseDisplay(c.First)
+		ad := &storerec.Ad{Txid: h, Vout: c.FirstVout, Advertiser: []byte(c.Advertiser)}
+		by[ad] = c
+		cands = append(cands, storerec.Candidate{Ad: ad, FirstSeen: uint64(c.FirstSeen)}) //nolint:gosec // a time
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].FirstSeen != out[j].FirstSeen {
-			return out[i].FirstSeen < out[j].FirstSeen
-		}
-		ki, kj := keys[out[i]], keys[out[j]]
-		return bytes.Compare(ki[:], kj[:]) < 0
-	})
+	out := make([]*Cand, 0, len(cands))
+	for _, x := range storerec.Rank(r.C(), cands) {
+		out = append(out, by[x.Ad])
+	}
 	return out
 }
 

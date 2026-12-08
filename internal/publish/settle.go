@@ -20,6 +20,7 @@ import (
 	"github.com/lightwebinc/bcommon/mint"
 	"github.com/lightwebinc/bcommon/producer"
 	bpub "github.com/lightwebinc/bcommon/publish"
+	"github.com/lightwebinc/bcommon/race"
 
 	"github.com/lightwebinc/bstore/storerec"
 )
@@ -320,7 +321,8 @@ func (p *Publisher) settle(ctx context.Context, r *Race, force, wait bool) (*Set
 }
 
 // buildSettlement signs the settlement transaction: the hold output and a
-// fee coin in, one output per paid rank in rank order, change last.
+// fee coin in, one output per paid rank in rank order, change last (the
+// shared race's builder, over bcommon mint's fee loop).
 func (p *Publisher) buildSettlement(ctx context.Context, r *Race, hold *HoldRecord, s storerec.Settlement) (*SettleRecord, error) {
 	holdTx, err := funding.Rebuild(hold.RawHex, hold.BumpHex, "")
 	if err != nil {
@@ -329,35 +331,36 @@ func (p *Publisher) buildSettlement(ctx context.Context, r *Race, hold *HoldReco
 	if int(hold.Vout) >= len(holdTx.Outputs) || holdTx.Outputs[hold.Vout].Satoshis != hold.Sats {
 		return nil, errors.New("publish: the hold output recorded is not the transaction's")
 	}
-	var sum uint64
-	for _, py := range s.Payees {
-		sum += py.Satoshis
-	}
-	if sum != hold.Sats {
-		return nil, fmt.Errorf("publish: the payouts sum to %d, not the hold output's %d", sum, hold.Sats)
+	change, err := p.signer.FundScript()
+	if err != nil {
+		return nil, err
 	}
 	pay := p.newPayer(ctx)
+	// The coin is chosen for an estimate of the size; the fee itself is
+	// measured on the signed transaction.
 	size := uint64(10 + 2*150 + (len(s.Payees)+1)*34)
-	cost := p.feeAt(size)
-	fee, err := pay.TakeAtLeast(ctx, max(p.floor()*4, cost+p.dust()))
+	fee, err := pay.TakeAtLeast(ctx, max(p.floor()*4, p.feeAt(size)+p.dust()))
 	if err != nil {
 		return nil, feeError(err)
 	}
-	tx := transaction.NewTransaction()
-	tx.AddInputFromTx(holdTx, hold.Vout, storerec.HoldDerivation.Unlocker(ctx, p.wallet, p.wallet.Originator))
-	tx.AddInputFromTx(fee.Tx, fee.Vout, fee.Unlocker)
+	bounty := mint.Input{Tx: holdTx, Vout: hold.Vout, Unlocker: storerec.HoldDerivation.Unlocker(ctx, p.wallet, p.wallet.Originator)}
+	st, err := race.SettlementTx(ctx, p.signer, bounty, s, fee, change, p.fees())
+	if err != nil {
+		pay.GiveBack()
+		return nil, fmt.Errorf("publish: the settlement: %w", err)
+	}
+	tx := st.Tx
+	if err := capFee(p.fees(), tx); err != nil {
+		pay.GiveBack()
+		return nil, err
+	}
 	rec := &SettleRecord{}
 	byKey := map[string]*Cand{}
 	for _, c := range r.Cands {
 		byKey[c.Advertiser] = c
 	}
-	for _, py := range s.Payees {
+	for i, py := range s.Payees {
 		k := hex.EncodeToString(py.Advertiser)
-		dest, err := p.signer.PaymentDestination(ctx, k, py.Prefix, py.Suffix)
-		if err != nil {
-			pay.GiveBack()
-			return nil, err
-		}
 		// The remittance goes to the advertiser's own route, derived from
 		// its advertisement, never to a front that answered for it.
 		front := ""
@@ -365,39 +368,10 @@ func (p *Publisher) buildSettlement(ctx context.Context, r *Race, hold *HoldReco
 			front, _ = storerec.DerivedFront(c.URL)
 		}
 		rec.Payees = append(rec.Payees, PayeeRecord{Rank: py.Rank, Advertiser: k, Ad: displayOf(py.Ad), Satoshis: py.Satoshis,
-			Vout: uint32(len(tx.Outputs)), Front: front})
-		tx.AddOutput(&transaction.TransactionOutput{Satoshis: py.Satoshis, LockingScript: dest})
+			Vout: st.Vouts[i], Front: front})
 	}
 	for _, d := range s.Dropped {
 		rec.Dropped = append(rec.Dropped, hex.EncodeToString(d))
-	}
-	change, err := p.signer.FundScript()
-	if err != nil {
-		pay.GiveBack()
-		return nil, err
-	}
-	feeIn := fee.Tx.Outputs[fee.Vout].Satoshis
-	if feeIn < cost+p.dust() {
-		pay.GiveBack()
-		return nil, fmt.Errorf("fee input: %d satoshis does not cover the fee %d", feeIn, cost)
-	}
-	tx.AddOutput(&transaction.TransactionOutput{Satoshis: feeIn - cost, LockingScript: change})
-	if err := tx.Sign(); err != nil {
-		pay.GiveBack()
-		return nil, err
-	}
-	if err := capFee(p.fees(), tx); err != nil {
-		pay.GiveBack()
-		return nil, err
-	}
-	// The payouts are exactly the hold output, whatever was signed.
-	var out uint64
-	for _, py := range rec.Payees {
-		out += tx.Outputs[py.Vout].Satoshis
-	}
-	if out != hold.Sats {
-		pay.GiveBack()
-		return nil, errors.New("publish: the settlement's payouts are not the hold output's value")
 	}
 	rec.Txid, rec.Raw, rec.Fee = tx.TxID().String(), hex.EncodeToString(tx.Bytes()), coinOf(fee)
 	return rec, nil
@@ -509,6 +483,23 @@ func (p *Publisher) resumeSettlement(ctx context.Context, r *Race, wait bool) er
 	return p.remit(ctx, r, tx)
 }
 
+// answered records a payee's answer to its remittance. 200 ends it, and so
+// does 202 (the payee holds it for confirmation and takes it once the
+// settlement mines; nothing more is owed it). 400 is the payee's refusal,
+// final. Anything else decided nothing (503 is a payee whose own headers or
+// node did not answer, 429 its rate limit), and the remittance is sent
+// again.
+func (py *PayeeRecord) answered(status int, body []byte) {
+	switch status {
+	case http.StatusOK, http.StatusAccepted:
+		py.Remitted, py.Last = true, ""
+	case http.StatusBadRequest:
+		py.Refused = firstLine(string(body))
+	default:
+		py.Last = fmt.Sprintf("%d %s", status, firstLine(string(body)))
+	}
+}
+
 // remit sends each payee not yet told its BRC-29 remittance, unicast, at
 // its settle route (spec sections 9.5 and 10.1).
 func (p *Publisher) remit(ctx context.Context, r *Race, tx *transaction.Transaction) error {
@@ -549,17 +540,10 @@ func (p *Publisher) remit(ctx context.Context, r *Race, tx *transaction.Transact
 			"outputIndex": py.Vout, "derivationPrefix": prefix, "derivationSuffix": storerec.DerivationSuffix(py.Rank),
 			"senderIdentityKey": p.IdentityHex()})
 		call, err := p.Post(ctx, strings.TrimRight(py.Front, "/")+"/settle", body, 0)
-		switch {
-		case err != nil:
+		if err != nil {
 			py.Last = firstLine(err.Error())
-		case call.Status == http.StatusOK || call.Status == http.StatusAccepted:
-			// 202: the payee holds it for confirmation, and takes it once
-			// the settlement mines; nothing more is owed it.
-			py.Remitted, py.Last = true, ""
-		case call.Status == http.StatusBadRequest:
-			py.Refused = firstLine(string(call.Body))
-		default:
-			py.Last = fmt.Sprintf("%d %s", call.Status, firstLine(string(call.Body)))
+		} else {
+			py.answered(call.Status, call.Body)
 		}
 		if !py.Done() {
 			if fwd != "" {
@@ -688,27 +672,23 @@ func (p *Publisher) reclaimHold(ctx context.Context, hold *HoldRecord) (*Reclaim
 	if err != nil {
 		return nil, err
 	}
-	tx := transaction.NewTransaction()
-	tx.AddInputFromTx(holdTx, hold.Vout, storerec.HoldDerivation.Unlocker(ctx, p.wallet, p.wallet.Originator))
-	in, cost := hold.Sats, p.feeAt(uint64(10+150+34))
+	bounty := mint.Input{Tx: holdTx, Vout: hold.Vout, Unlocker: storerec.HoldDerivation.Unlocker(ctx, p.wallet, p.wallet.Originator)}
 	pay := p.newPayer(ctx)
 	var coin bwallet.Output
-	if in < cost+p.dust() {
-		fee, err := pay.TakeAtLeast(ctx, p.floor()*4)
-		if err != nil {
-			return nil, feeError(err)
+	tx, err := race.ReclaimTx(bounty, nil, change, p.fees())
+	if errors.Is(err, mint.ErrInsufficient) {
+		fee, ferr := pay.TakeAtLeast(ctx, p.floor()*4)
+		if ferr != nil {
+			return nil, feeError(ferr)
 		}
-		tx.AddInputFromTx(fee.Tx, fee.Vout, fee.Unlocker)
-		in += fee.Tx.Outputs[fee.Vout].Satoshis
-		cost = p.feeAt(uint64(10 + 2*150 + 34))
+		tx, err = race.ReclaimTx(bounty, &fee, change, p.fees())
 		coin = coinOf(fee)
 	}
-	tx.AddOutput(&transaction.TransactionOutput{Satoshis: in - cost, LockingScript: change})
-	if err := refuseMixed(tx); err != nil {
+	if err != nil {
 		pay.GiveBack()
 		return nil, err
 	}
-	if err := tx.Sign(); err != nil {
+	if err := refuseMixed(tx); err != nil {
 		pay.GiveBack()
 		return nil, err
 	}

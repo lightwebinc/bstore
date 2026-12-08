@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/transaction"
+	"github.com/bsv-blockchain/go-sdk/transaction/chaintracker"
 	"github.com/bsv-blockchain/go-sdk/wallet"
 
 	"github.com/lightwebinc/bcommon/payee"
@@ -169,11 +170,21 @@ func spends(tx *transaction.Transaction) []string {
 // provider the key BRC-29 derives for prefix, suffix and sender, and that
 // the transaction verifies against the provider's headers.
 func (p *Provider) incoming(ctx context.Context, beef []byte, outputIndex uint32, prefix, suffix, sender string) (*purse.Incoming, error) {
+	return p.incomingWith(ctx, nil, beef, outputIndex, prefix, suffix, sender)
+}
+
+// incomingWith is incoming against the header source given, the
+// provider's own when hc is nil.
+func (p *Provider) incomingWith(ctx context.Context, hc chaintracker.ChainTracker, beef []byte, outputIndex uint32, prefix, suffix, sender string) (*purse.Incoming, error) {
 	r, err := purse.Remittance(prefix, suffix, sender)
 	if err != nil {
 		return nil, err
 	}
-	return p.purse().Check(ctx, wallet.InternalizeActionArgs{Tx: beef, Outputs: []wallet.InternalizeOutput{{
+	ps := p.purse()
+	if hc != nil {
+		ps.Headers = hc
+	}
+	return ps.Check(ctx, wallet.InternalizeActionArgs{Tx: beef, Outputs: []wallet.InternalizeOutput{{
 		OutputIndex: outputIndex, Protocol: wallet.InternalizeProtocolWalletPayment, PaymentRemittance: r}}})
 }
 
