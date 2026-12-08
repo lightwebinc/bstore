@@ -15,7 +15,7 @@ import (
 
 	"github.com/lightwebinc/bcommon/bwallet"
 
-	"github.com/lightwebinc/bstore/chaincfg"
+	"github.com/lightwebinc/bcommon/chaincfg"
 )
 
 // Doctor reports a provider's identity, its pool, its store, and whether

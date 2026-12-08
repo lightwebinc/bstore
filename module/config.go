@@ -23,7 +23,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net/url"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -32,6 +31,7 @@ import (
 
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 
+	"github.com/lightwebinc/bcommon/headers"
 	"github.com/lightwebinc/bcommon/termsroute"
 
 	"github.com/lightwebinc/bstore/storerec"
@@ -200,11 +200,6 @@ func rate(name, raw string, def float64) (float64, error) {
 	return f, nil
 }
 
-func isNativeSource(s string) bool {
-	u, err := url.Parse(s)
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
-}
-
 var listenRE = regexp.MustCompile(`^(.+):([0-9]{1,5})$`)
 
 // ParseListen parses BSTORE_LISTEN, host:port, an IPv6 host in brackets or
@@ -241,19 +236,11 @@ func ParseConfig(getenv func(string) string) (*Config, error) {
 	if c.StateDir == "" || !filepath.IsAbs(c.StateDir) {
 		return nil, errors.New("BSTORE_STATE_DIR is required: an absolute directory kept for the host's life, where the rows journal and the payment ledger live")
 	}
-	own := strings.TrimSpace(getenv("BSTORE_HEADERS_URL"))
-	host := strings.TrimSpace(getenv("OVERLAY_CHAIN_TRACKER_URL"))
-	switch {
-	case own != "":
-		if !isNativeSource(own) {
-			return nil, fmt.Errorf("BSTORE_HEADERS_URL: %q is not an http or https URL", own)
-		}
-		c.HeadersURL = own
-	case host != "" && isNativeSource(host):
-		c.HeadersURL = host
-	default:
-		return nil, errors.New("BSTORE_HEADERS_URL is required: a native header source (/v1/root/<height>, /v1/tip) that token and mined-object proofs are checked against; OVERLAY_CHAIN_TRACKER_URL is not one")
+	src, err := headers.ModuleSource(getenv, "BSTORE_HEADERS_URL")
+	if err != nil {
+		return nil, err
 	}
+	c.HeadersURL = src
 	if c.Served, err = ParseServed(getenv("BSTORE_SERVED"), buckets); err != nil {
 		return nil, err
 	}

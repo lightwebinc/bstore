@@ -5,6 +5,16 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Changed
+
+- The module reads its header source by bcommon's `headers.ModuleSource`
+  (bcommon v0.43.0, was v0.42.0): the rule is the one it had, `BSTORE_HEADERS_URL`,
+  else the host's `OVERLAY_CHAIN_TRACKER_URL` when that is a native source.
+- `chaincfg` moved to bcommon (`github.com/lightwebinc/bcommon/chaincfg`), so
+  every application reads the chain through one implementation. This
+  repository's `chaincfg` holds aliases of it for one release: import the
+  bcommon path.
+
 ## 0.42.0 - 2026-12-08
 
 ### Changed
