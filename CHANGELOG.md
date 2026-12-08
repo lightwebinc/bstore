@@ -5,6 +5,11 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Removed
+
+- The `chaincfg` package, which held aliases of bcommon's `chaincfg` for two
+  releases. Import `github.com/lightwebinc/bcommon/chaincfg`.
+
 ## 0.45.0 - 2026-12-08
 
 ### Changed
