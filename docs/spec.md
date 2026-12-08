@@ -972,7 +972,7 @@ mutual authentication over BRC-104:
 | --- | --- | --- | --- |
 | `<front>/challenge` | POST | JSON `{"request": <base64 of the request encoding>, "entry": <txid, optional>}` | `200` with the signed response (`application/cbor`); `402` with BRC-105's headers when priced; `422` with `{"error": <label>}` for a request it refuses (`request`, `seed`, `unknown-root`); a refusal of a request that came with a payment the front did not take carries `"notTaken"`, section 10.4 |
 | `<front>/renew` | POST | JSON `{"root": <64 hex>, "until": <Unix seconds>}` | `402` first; once paid, `200` with `{"advertisement": <BEEF base64>}` |
-| `<front>/settle` | POST | JSON BRC-29 remittance (below) | `200` once accepted; `400` if the output is not derivable for this key; `503` with `Retry-After` when the provider could not check it now (its own headers or node did not answer), which refuses nothing: the writer sends it again (clarification C33) |
+| `<front>/settle` | POST | JSON BRC-29 remittance (below) | `200` once accepted; `400` if the output is not derivable for this key; `503` with `Retry-After` when the provider could not check it now (its own headers or node did not answer, or its headers have not reached the settlement's block), which refuses nothing: the writer sends it again (clarification C33) |
 | `<front>/terms` | GET | | JSON, informative (below) |
 
 The `settle` body is `{"entry": <txid>, "rank": <1 to 16>, "transaction":

@@ -132,3 +132,94 @@ func TestSettleAnswersItsOwnHeaderOutage(t *testing.T) {
 		t.Fatalf("another output during the outage: %d %s", rep.Status, rep.Body)
 	}
 }
+
+// A header source that has not reached the settlement's block has not said
+// the proof is wrong: the provider answers 503 and the writer sends the
+// remittance again. A source that holds the height and names another root
+// has answered, and that is a refusal.
+func TestSettleTellsHeadersBehindFromAWrongRoot(t *testing.T) {
+	r, p, _, put := held(t, nil, 5000, bounty)
+	ctx := context.Background()
+	me := p.signer.Identity.Compressed()
+	s, err := r.writer.Settle(ctx, put, []testwriter.Payee{{Identity: me, Rank: 1, Sats: 5000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	at := s.Tx.MerklePath.BlockHeight
+	source := func(tip uint32, root string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+			switch {
+			case q.URL.Path == "/v1/tip":
+				_ = json.NewEncoder(w).Encode(map[string]any{"height": tip, "hash": strings.Repeat("00", 32), "known": true})
+			case strings.HasPrefix(q.URL.Path, "/v1/root/") && root != "":
+				_ = json.NewEncoder(w).Encode(map[string]any{"height": at, "merkleRoot": root, "known": true})
+			default:
+				http.NotFound(w, q)
+			}
+		}))
+	}
+	req := httptest.NewRequest(http.MethodPost, "/settle", nil)
+
+	behind := source(at-1, "")
+	defer behind.Close()
+	p.hc = headers.New(behind.URL)
+	rep := p.settle(ctx, req, s.Remittances[1], nil)
+	if rep.Status != http.StatusServiceUnavailable || !strings.Contains(string(rep.Body), "ERR_BUSY") || !strings.Contains(string(rep.Body), "not reached") {
+		t.Fatalf("headers behind the block: %d %s", rep.Status, rep.Body)
+	}
+
+	wrong := source(at+5, strings.Repeat("11", 32))
+	defer wrong.Close()
+	p.hc = headers.New(wrong.URL)
+	if rep := p.settle(ctx, req, s.Remittances[1], nil); rep.Status != http.StatusBadRequest {
+		t.Fatalf("another root at a height the headers hold: %d %s", rep.Status, rep.Body)
+	}
+
+	// No header source at all is how the provider was set up, and it says so.
+	p.hc = nil
+	if rep := p.settle(ctx, req, s.Remittances[1], nil); rep.Status != http.StatusInternalServerError || !strings.Contains(string(rep.Body), "no header source") {
+		t.Fatalf("no header source: %d %s", rep.Status, rep.Body)
+	}
+}
+
+// A spend that pays this provider and could not be recorded is looked at
+// again: the entry is closed only by a spend that pays it nothing.
+func TestScanLooksAgainAtAPayoutItCouldNotRecord(t *testing.T) {
+	r, p, _, put := held(t, nil, 5000, bounty)
+	ctx := context.Background()
+	me := p.signer.Identity.Compressed()
+	s, err := r.writer.Settle(ctx, put, []testwriter.Payee{{Identity: me, Rank: 1, Sats: 5000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := s.Tx.TxID().String()
+	payout := func() *Payout {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.st.Payouts[put.C]
+	}
+	again := func() {
+		p.mu.Lock()
+		p.scanned = nil
+		p.mu.Unlock()
+		p.scanPayouts(ctx)
+	}
+	// The record fails: the claim is refused for now.
+	p.noteMu.Lock()
+	p.notTaken = map[string]bool{by: true}
+	p.noteMu.Unlock()
+	again()
+	if po := payout(); po != nil {
+		t.Fatalf("a payout that could not be recorded closed the entry: %+v", po)
+	}
+	p.noteMu.Lock()
+	p.notTaken = nil
+	p.noteMu.Unlock()
+	again()
+	if po := payout(); po == nil || po.Via != "scan" || po.Settlement != by || po.Satoshis != 5000 || po.Rank != 1 {
+		t.Fatalf("the next look takes it: %+v", po)
+	}
+}

@@ -81,17 +81,22 @@ func (p *Provider) settle(ctx context.Context, r *http.Request, body []byte, _ *
 	if err != nil {
 		return bad("the transaction is not standard base64")
 	}
-	// The provider's own headers are asked whether the transaction verifies.
-	// When they did not answer, nothing was decided: that is an outage of
-	// this provider, never a refusal of the remittance, and the writer sends
-	// it again.
-	hc := &askedHeaders{}
-	if p.hc != nil {
-		hc.ChainTracker = p.hc
+	// A provider with no header source can check no payment. That is how
+	// it was set up, not an outage that passes, and it says so.
+	if p.hc == nil {
+		return auth104.Error(http.StatusInternalServerError, "ERR_INTERNAL", "this provider has no header source and can check no remittance")
 	}
+	// The provider's own headers are asked whether the transaction verifies.
+	// When they did not answer, or have not reached the block asked about,
+	// nothing was decided: that is this provider's state, never a refusal
+	// of the remittance, and the writer sends it again.
+	hc := &askedHeaders{ChainTracker: p.hc}
 	in, err := p.incomingWith(ctx, hc, beef, rm.OutputIndex, rm.DerivationPrefix, rm.DerivationSuffix, ec.Writer)
 	if err != nil {
-		if hc.failed() {
+		if hc.undecided() {
+			if hc.errs.Load() == 0 {
+				return auth104.Error(http.StatusServiceUnavailable, "ERR_BUSY", "this provider's headers have not reached the block yet; try again later", "Retry-After", "10")
+			}
 			return auth104.Error(http.StatusServiceUnavailable, "ERR_BUSY", "this provider's headers did not answer; try again later", "Retry-After", "10")
 		}
 		return bad("the output is not derivable for this key, or the transaction does not verify: " + err.Error())
@@ -153,30 +158,37 @@ func bountyOf(e *EntryRec) race.Bounty {
 }
 
 // askedHeaders is the provider's header source, noting whether a question
-// to it failed: a check that fails after its headers did not answer has
-// decided nothing.
+// to it was left without an answer: the source failed, or it does not hold
+// the height asked about yet. A check that fails after that has decided
+// nothing. A root the source answered for and that is another root is an
+// answer, and is not noted.
 type askedHeaders struct {
 	chaintracker.ChainTracker
-	errs atomic.Int32
+	errs   atomic.Int32
+	behind atomic.Int32
 }
 
 func (a *askedHeaders) IsValidRootForHeight(ctx context.Context, root *chainhash.Hash, height uint32) (bool, error) {
-	if a.ChainTracker == nil {
-		a.errs.Add(1)
-		return false, errors.New("no header source")
-	}
 	ok, err := a.ChainTracker.IsValidRootForHeight(ctx, root, height)
 	if err != nil {
 		a.errs.Add(1)
+		return ok, err
+	}
+	if !ok {
+		// "No" is also what a source says of a height it has not reached.
+		// Its own tip tells the two apart.
+		tip, terr := a.ChainTracker.CurrentHeight(ctx)
+		switch {
+		case terr != nil:
+			a.errs.Add(1)
+		case height > tip:
+			a.behind.Add(1)
+		}
 	}
 	return ok, err
 }
 
 func (a *askedHeaders) CurrentHeight(ctx context.Context) (uint32, error) {
-	if a.ChainTracker == nil {
-		a.errs.Add(1)
-		return 0, errors.New("no header source")
-	}
 	h, err := a.ChainTracker.CurrentHeight(ctx)
 	if err != nil {
 		a.errs.Add(1)
@@ -184,7 +196,8 @@ func (a *askedHeaders) CurrentHeight(ctx context.Context) (uint32, error) {
 	return h, err
 }
 
-func (a *askedHeaders) failed() bool { return a.errs.Load() > 0 }
+// undecided reports whether a question was left without an answer.
+func (a *askedHeaders) undecided() bool { return a.errs.Load() > 0 || a.behind.Load() > 0 }
 
 // takeScanned takes into the ledger the output a scan found paying this
 // provider, and notes the payout; false when it could not be recorded.
@@ -231,7 +244,9 @@ func (p *Provider) notePayout(c, txid string, rank int, sats uint64, via string)
 // known, whether its hold output was spent, and if the spend pays this
 // provider at any rank's BRC-29 key, takes it: a payee that missed the
 // remittance finds its output from public data (spec section 9.5). A spend
-// that pays nothing here (another payee set, or a reclaim) is noted once.
+// that pays nothing here (another payee set, or a reclaim) is noted once,
+// and the entry is not looked at again. A spend that does pay here and
+// could not be recorded is looked at again.
 func (p *Provider) scanPayouts(ctx context.Context) {
 	p.mu.Lock()
 	var todo []EntryRec
@@ -288,18 +303,22 @@ func (p *Provider) scanPayouts(ctx context.Context) {
 		if err != nil {
 			continue // the wallet could not say: looked at again
 		}
-		found := paid != nil && p.takeScanned(e, by, tx, paid)
-		if !found {
-			p.mu.Lock()
-			if !p.payoutOpenLocked(e.C) {
-				p.mu.Unlock()
-				continue
-			}
-			p.st.Payouts[e.C] = &Payout{Settlement: by, Via: "spent, nothing to this provider", At: p.now().Unix()}
-			p.record(&logRow{Payouts: map[string]*Payout{e.C: p.st.Payouts[e.C]}})
-			p.mu.Unlock()
-			p.logf("entry %s: its hold output was spent by %s (height %d), paying this provider nothing", short(e.C), short(by), height)
+		if paid != nil {
+			// The spend pays this provider. Taken now, or looked at again
+			// when it could not be recorded: the entry is closed only by a
+			// spend that pays nothing here.
+			p.takeScanned(e, by, tx, paid)
+			continue
 		}
+		p.mu.Lock()
+		if !p.payoutOpenLocked(e.C) {
+			p.mu.Unlock()
+			continue
+		}
+		p.st.Payouts[e.C] = &Payout{Settlement: by, Via: "spent, nothing to this provider", At: p.now().Unix()}
+		p.record(&logRow{Payouts: map[string]*Payout{e.C: p.st.Payouts[e.C]}})
+		p.mu.Unlock()
+		p.logf("entry %s: its hold output was spent by %s (height %d), paying this provider nothing", short(e.C), short(by), height)
 	}
 }
 

@@ -5,6 +5,21 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Fixed
+
+- A provider's payout scan closed an entry as "spent, nothing to this
+  provider" when the spend did pay the provider and the payment could not
+  be recorded at that moment (the ledger write failed, or the claim was
+  answered with a refusal). It now looks again, and closes an entry only on
+  a spend that pays it nothing.
+- A provider whose headers had not reached a settlement's block answered a
+  remittance `400`, which a writer takes as final. It answers `503` with
+  `Retry-After`, as it does when its headers do not answer, and the writer
+  sends the remittance again. `400` stays the answer for a root other than
+  the one its headers hold at a height they have reached.
+- A provider with no header source answers a remittance `500` and says so,
+  where it answered `503` as if the lack would pass.
+
 ## 0.46.0 - 2026-12-08
 
 ### Changed
