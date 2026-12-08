@@ -5,8 +5,11 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+## 0.45.0 - 2026-12-08
+
 ### Changed
 
+- bcommon v0.46.1 (was v0.45.0).
 - The provider's deny list is read by bcommon's `denylist`, the one parser
   the web node and the zone renderer use too. The entries and their meaning
   are unchanged. An `owner:` value must be a compressed public key on the
