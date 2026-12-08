@@ -29,6 +29,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The TypeScript package in host/ is the tag's: its version must be
+      # the tag's, as every other application's is.
+      - name: the host package's version is the tag's
+        run: |
+          v=$(node -p "require('./host/package.json').version")
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "host/package.json is $v, the tag is $GITHUB_REF_NAME"; exit 1; }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           cache: false
