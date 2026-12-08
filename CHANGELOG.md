@@ -5,6 +5,23 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Changed
+
+- The provider's deny list is read by bcommon's `denylist`, the one parser
+  the web node and the zone renderer use too. The entries and their meaning
+  are unchanged. An `owner:` value must be a compressed public key on the
+  curve, where 33 bytes of any value were taken before; a `key:` line, the
+  zone renderer's name for the same entry, refuses what an `owner:` line
+  does, where it was passed over; and a `site:`, `host:`, `origin:` or
+  `domain:` line that is malformed is a problem of the list, where it was
+  passed over unread.
+
+### Fixed
+
+- `scripts/quickstart-check.sh` waited for the held renewal by piping the
+  provider's log into `grep -q`, which can miss a match while the log is
+  still being written; it reads a saved log.
+
 ## 0.44.0 - 2026-12-08
 
 ### Changed

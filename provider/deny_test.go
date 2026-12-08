@@ -84,11 +84,11 @@ func TestDenyListSharedFile(t *testing.T) {
 		{"host", "bad.example", ""},
 		{"root", "", ""},
 	} {
-		if by, _ := d.match(c.kind, c.value); by != c.by {
+		if by, _ := d.Match(c.kind, c.value); by != c.by {
 			t.Errorf("%s:%s matched by %q, want %q", c.kind, c.value, by, c.by)
 		}
 	}
-	problems, n := d.report()
+	problems, n := denyReport(d)
 	want := []string{"line 12:", "line 13:", "line 14:", "line 15:", "line 16:"}
 	if n != len(want) || len(problems) != len(want) {
 		t.Fatalf("problems %q", problems)
@@ -98,7 +98,7 @@ func TestDenyListSharedFile(t *testing.T) {
 			t.Errorf("problem %d = %q, want %s", i, problems[i], w)
 		}
 	}
-	if again, n := d.report(); again != nil || n != len(want) {
+	if again, n := denyReport(d); again != nil || n != len(want) {
 		t.Fatalf("problems reported twice: %q", again)
 	}
 }
@@ -116,32 +116,32 @@ func TestDenyListRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gen := d.generation()
-	d.refresh()
-	if d.generation() != gen {
+	gen := d.Generation()
+	d.Refresh()
+	if d.Generation() != gen {
 		t.Fatal("an unchanged file was read again")
 	}
 	writeDeny(t, path, "# taken off", "root:"+denyR2)
-	d.refresh()
-	if by, _ := d.match("root", denyR1); by != "" {
+	d.Refresh()
+	if by, _ := d.Match("root", denyR1); by != "" {
 		t.Fatal("an entry taken off still refuses")
 	}
-	if by, _ := d.match("root", denyR2); by != "root" {
+	if by, _ := d.Match("root", denyR2); by != "root" {
 		t.Fatal("a new entry does not refuse")
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	d.report()
-	d.refresh()
-	d.refresh()
-	if by, _ := d.match("root", denyR2); by != "root" {
+	denyReport(d)
+	d.Refresh()
+	d.Refresh()
+	if by, _ := d.Match("root", denyR2); by != "root" {
 		t.Fatal("a list that cannot be read failed open")
 	}
-	if p, n := d.report(); len(p) != 1 || n != 1 || !strings.Contains(p[0], "stays in force") {
+	if p, n := denyReport(d); len(p) != 1 || n != 1 || !strings.Contains(p[0], "stays in force") {
 		t.Fatalf("problems %q", p)
 	}
-	if p, _ := d.report(); p != nil {
+	if p, _ := denyReport(d); p != nil {
 		t.Fatalf("said twice: %q", p)
 	}
 }
@@ -315,7 +315,7 @@ func TestDenyListTakesNoNewHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeDeny(t, r.path, "sha256:"+hex.EncodeToString(o.Built.ContentHash[:]))
-	r.eventually("list read", 10*time.Second, func() bool { return !p.deny.empty() })
+	r.eventually("list read", 10*time.Second, func() bool { return !p.deny.Empty() })
 	put := r.put(ctx, []*Provider{p}, data, "deny/two", bounty)
 	root := put.Object.Built.RootHash
 	rootHex := hex.EncodeToString(root[:])

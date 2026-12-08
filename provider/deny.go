@@ -1,20 +1,15 @@
 package provider
 
 import (
-	"bufio"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
-	"time"
+
+	"github.com/lightwebinc/bcommon/denylist"
 )
 
 // The deny list is what this provider's operator refuses to hold, serve
@@ -28,8 +23,9 @@ import (
 // key; a root only when every entry holding it is refused) and "h:<hex>", the SHA-256
 // of any of those entries' text ("kind:value", lower case), so a list of
 // the worst content can be shared without being a directory of it.
-// "site:" and "host:" are a web node's, "origin:", "domain:" and "key:" a
-// zone renderer's: they are passed over. Any other line is a problem of
+// "key:" is "owner:" by its other name. "site:" and "host:" are a web
+// node's, "origin:" and "domain:" a zone renderer's: they are passed over.
+// Any other line is a problem of
 // the list, logged once a load with its line number; every other line
 // applies.
 //
@@ -43,197 +39,29 @@ import (
 // refused for the whole grace.
 const decisionRefused = "refused by this provider's deny list"
 
-// denyActs are the kinds a provider acts on, h included; denyPassed are
-// the kinds other readers of the same file act on.
-var (
-	denyActs   = []string{"root", "sha256", "owner", "h"}
-	denyPassed = []string{"site", "host", "origin", "domain", "key"}
-)
+// denyActs are the kinds a provider acts on, h included. Every other kind
+// of the host's deny file (bcommon's denylist) is another reader's and is
+// passed over.
+var denyActs = []string{"root", "sha256", "owner", "h"}
 
-// maxDenyLine bounds a line of the list: the longest entry a provider
-// reads is an owner key's 72 bytes, and a domain another reader's is at
-// most 253.
-const maxDenyLine = 1024
-
-// denyList is a deny file as last read.
-type denyList struct {
-	path string
-	mu   sync.RWMutex
-	set  map[string]bool
-	// hashed is whether the list has h: entries: each check also hashes.
-	hashed bool
-	at     time.Time
-	size   int64
-	// gen counts the loads; problems are the lines of the list in force
-	// that are not entries, or why it could not be read; fresh is whether
-	// they were not yet reported.
-	gen      uint64
-	problems []string
-	fresh    bool
-}
+// denyList is the host's deny file as a provider reads it.
+type denyList = denylist.List
 
 // openDenyList reads a deny list. A file that cannot be read is an error;
 // a line that is not an entry is a problem of the list.
 func openDenyList(path string) (*denyList, error) {
-	d := &denyList{path: path, set: map[string]bool{}}
-	return d, d.load()
+	return denylist.Open(path, denylist.Options{Acts: denyActs})
 }
 
-// denyEntry reads one line: the entry as the set keeps it, "" for a line
-// with none or with another reader's, or why it is not an entry.
-func denyEntry(line string) (string, error) {
-	if i := strings.IndexByte(line, '#'); i >= 0 {
-		line = line[:i]
-	}
-	line = strings.ToLower(strings.TrimSpace(line))
-	if line == "" {
-		return "", nil
-	}
-	kind, value, ok := strings.Cut(line, ":")
-	if !ok || value == "" {
-		return "", errors.New("not kind:value")
-	}
-	if slices.Contains(denyPassed, kind) {
-		return "", nil
-	}
-	switch kind {
-	case "root", "sha256", "h":
-		if b, err := hex.DecodeString(value); err != nil || len(b) != 32 {
-			return "", fmt.Errorf("%s: is 64 hex digits", kind)
-		}
-	case "owner":
-		if b, err := hex.DecodeString(value); err != nil || len(b) != 33 {
-			return "", errors.New("owner: is a key in 66 hex digits")
-		}
-	default:
-		return "", fmt.Errorf("kind %q is not root, sha256, owner or h (nor site, host, origin, domain or key, which are passed over)", kind)
-	}
-	return kind + ":" + value, nil
-}
-
-func (d *denyList) load() error {
-	f, err := os.Open(d.path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	set := map[string]bool{}
-	hashed := false
-	var problems []string
-	r := bufio.NewReaderSize(f, maxDenyLine)
-	for n := 1; ; n++ {
-		raw, err := r.ReadSlice('\n')
-		line := string(raw)
-		if errors.Is(err, bufio.ErrBufferFull) {
-			for errors.Is(err, bufio.ErrBufferFull) {
-				_, err = r.ReadSlice('\n')
-			}
-			problems = append(problems, fmt.Sprintf("line %d: longer than %d bytes", n, maxDenyLine))
-			line = ""
-		}
-		if err != nil && !errors.Is(err, io.EOF) {
-			return err
-		}
-		if e, perr := denyEntry(line); perr != nil {
-			problems = append(problems, fmt.Sprintf("line %d: %v", n, perr))
-		} else if e != "" {
-			set[e] = true
-			hashed = hashed || strings.HasPrefix(e, "h:")
-		}
-		if err != nil {
-			break
-		}
-	}
-	d.mu.Lock()
-	d.set, d.hashed, d.at, d.size, d.problems, d.fresh = set, hashed, info.ModTime(), info.Size(), problems, true
-	d.gen++
-	d.mu.Unlock()
-	return nil
-}
-
-// refresh loads the file again when its time or size changed. A file that
-// cannot be read leaves the last list in force, with that as a problem: a
-// deny list never fails open.
-func (d *denyList) refresh() {
-	info, err := os.Stat(d.path)
-	if err == nil {
-		d.mu.RLock()
-		same := info.ModTime().Equal(d.at) && info.Size() == d.size
-		d.mu.RUnlock()
-		if same {
-			return
-		}
-		err = d.load()
-	}
-	if err != nil {
-		why := "the list cannot be read, and the last one read stays in force: " + err.Error()
-		d.mu.Lock()
-		if len(d.problems) != 1 || d.problems[0] != why {
-			d.problems, d.fresh = []string{why}, true
-			d.at, d.size = time.Time{}, -1 // read again when it can be
-		}
-		d.mu.Unlock()
-	}
-}
-
-// report returns the problems once a load: nil until the list is read
-// again. count is how many the list in force has.
-func (d *denyList) report() (fresh []string, count int) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.fresh {
-		d.fresh = false
-		fresh = slices.Clone(d.problems)
-	}
-	return fresh, len(d.problems)
-}
-
-func (d *denyList) generation() uint64 {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	return d.gen
-}
-
-func (d *denyList) empty() bool {
-	if d == nil {
-		return true
-	}
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	return len(d.set) == 0
+// denyReport returns the problems once a load, nil until the list is read
+// again, and how many the list in force has.
+func denyReport(d *denyList) (fresh []string, count int) {
+	return d.Report(), d.Problems()
 }
 
 // denyHashed is the h: form of an entry: the SHA-256 of "kind:value" in
-// lower case, as the web node's abuse.Hashed computes it.
-func denyHashed(kind, value string) string {
-	h := sha256.Sum256([]byte(kind + ":" + strings.ToLower(value)))
-	return "h:" + hex.EncodeToString(h[:])
-}
-
-// match reports whether kind:value is on the list, by its entry or its h:
-// form: by is the kind that matched ("h" for a hashed entry) and entry the
-// line's entry.
-func (d *denyList) match(kind, value string) (by, entry string) {
-	if value == "" {
-		return "", ""
-	}
-	e := kind + ":" + strings.ToLower(value)
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	if d.set[e] {
-		return kind, e
-	}
-	if d.hashed {
-		if h := denyHashed(kind, value); d.set[h] {
-			return "h", h
-		}
-	}
-	return "", ""
-}
+// lower case.
+func denyHashed(kind, value string) string { return denylist.Hashed(kind, value) }
 
 // liveEntriesLocked are the entries naming a root that are held or
 // undecided. The caller holds p.mu.
@@ -261,10 +89,10 @@ func (p *Provider) liveEntriesLocked(rootHex string) []*EntryRec {
 // object dropped by sending an entry for it. The caller holds p.mu.
 func (p *Provider) refusalLocked(rootHex string) (by, entry string) {
 	d := p.deny
-	if d.empty() {
+	if d.Empty() {
 		return "", ""
 	}
-	if by, entry = d.match("root", rootHex); by != "" {
+	if by, entry = d.Match("root", rootHex); by != "" {
 		return by, entry
 	}
 	live := p.liveEntriesLocked(rootHex)
@@ -274,11 +102,11 @@ func (p *Provider) refusalLocked(rootHex string) (by, entry string) {
 	} else if len(live) > 0 {
 		content = live[0].ContentHash
 	}
-	if by, entry = d.match("sha256", content); by != "" {
+	if by, entry = d.Match("sha256", content); by != "" {
 		return by, entry
 	}
 	for _, e := range live {
-		b, en := d.match("owner", e.Writer)
+		b, en := d.Match("owner", e.Writer)
 		if b == "" {
 			return "", ""
 		}
@@ -295,12 +123,12 @@ func (p *Provider) entryRefusalLocked(e *EntryRec) (by, entry string) {
 	if by, entry = p.refusalLocked(e.Root); by != "" {
 		return by, entry
 	}
-	return p.deny.match("owner", e.Writer)
+	return p.deny.Match("owner", e.Writer)
 }
 
 // refusal is refusalLocked, taking p.mu.
 func (p *Provider) refusal(rootHex string) (by, entry string) {
-	if p.deny.empty() {
+	if p.deny.Empty() {
 		return "", ""
 	}
 	p.mu.Lock()
@@ -310,7 +138,7 @@ func (p *Provider) refusal(rootHex string) (by, entry string) {
 
 // entryRefusal is entryRefusalLocked, taking p.mu.
 func (p *Provider) entryRefusal(e *EntryRec) (by, entry string) {
-	if p.deny.empty() {
+	if p.deny.Empty() {
 		return "", ""
 	}
 	p.mu.Lock()
@@ -398,13 +226,13 @@ func (p *Provider) denyPass() {
 	if d == nil {
 		return
 	}
-	d.refresh()
-	problems, n := d.report()
+	d.Refresh()
+	problems, n := denyReport(d)
 	for _, s := range problems {
-		p.logf("deny list %s: %s", d.path, s)
+		p.logf("deny list %s: %s", d.Path(), s)
 	}
 	p.metrics.set("bstore_deny_problems", float64(n))
-	gen := d.generation()
+	gen := d.Generation()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	stable := gen == p.denyGen
@@ -467,7 +295,7 @@ func (p *Provider) denyPass() {
 		// declined alone, after the same grace.
 		for _, e := range p.liveEntriesLocked(r) {
 			k := entryKey + e.C
-			by, entry := d.match("owner", e.Writer)
+			by, entry := d.Match("owner", e.Writer)
 			since, was := p.refusing[k]
 			switch {
 			case by == "" && was:
