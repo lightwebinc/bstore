@@ -14,6 +14,7 @@ import (
 // Claim names what an output claims to be (spec section 12.1, Classify).
 type Claim string
 
+// The claims an output can make.
 const (
 	ClaimNone    Claim = ""
 	ClaimToken   Claim = "bucket-token"

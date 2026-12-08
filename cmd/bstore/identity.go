@@ -40,7 +40,7 @@ GorillaPool's public arcade. Your own node (-chain asset:URL) is the
 better chain view. A regtest chain you run needs -chain, -settle and
 -headers.`
 
-func cmdInit(ctx context.Context, g *global, args []string) error {
+func cmdInit(_ context.Context, g *global, args []string) error {
 	fs := g.flagSet("init", initHelp)
 	network := fs.String("network", "main", "main, test, or regtest (a chain you run)")
 	chain := fs.String("chain", "", "the chain view: woc:main, woc:test, asset:URL (your node), or a list (default woc:<network>)")
@@ -248,7 +248,7 @@ func cmdTerms(ctx context.Context, g *global, args []string) error {
 		if err != nil {
 			return err
 		}
-		defer res.Body.Close()
+		defer func() { _ = res.Body.Close() }()
 		if res.StatusCode == http.StatusNotFound {
 			g.out("%s publishes no terms: it prices nothing", u)
 			return nil
@@ -265,7 +265,7 @@ func cmdTerms(ctx context.Context, g *global, args []string) error {
 		return incomplete("%s answered something that is not JSON", u)
 	}
 	out, _ := json.MarshalIndent(v, "", "  ")
-	fmt.Fprintln(g.stdout, termsafe.Text(string(out)))
+	_, _ = fmt.Fprintln(g.stdout, termsafe.Text(string(out)))
 	return nil
 }
 
@@ -377,7 +377,7 @@ func reach(ctx context.Context, hc *http.Client, urls ...string) string {
 			last = firstLine(err.Error())
 			continue
 		}
-		res.Body.Close()
+		_ = res.Body.Close()
 		if res.StatusCode < 500 {
 			return fmt.Sprintf("answers (%d)", res.StatusCode)
 		}

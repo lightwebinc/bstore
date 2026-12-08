@@ -255,11 +255,11 @@ func (r *s3Result) print(g *global, asJSON, toStderr bool) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(w, string(b))
+		_, _ = fmt.Fprintln(w, string(b))
 		return nil
 	}
 	line := func(format string, args ...any) {
-		fmt.Fprintln(w, termsafe.Text(fmt.Sprintf(format, args...)))
+		_, _ = fmt.Fprintln(w, termsafe.Text(fmt.Sprintf(format, args...)))
 	}
 	line("%s s3://%s/%s", r.Op, r.Bucket, r.Key)
 	line("bytes    %d", r.Bytes)
@@ -360,7 +360,7 @@ func s3Upload(ctx context.Context, c *s3.Client, stdin io.Reader, f *s3Flags, pa
 		if err != nil {
 			return nil, usage("%v", err)
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 		st, err := file.Stat()
 		if err != nil {
 			return nil, usage("%v", err)
@@ -404,7 +404,7 @@ func s3Download(ctx context.Context, c *s3.Client, stdout io.Writer, f *s3Flags,
 		if err != nil {
 			return nil, err
 		}
-		defer out.Body.Close()
+		defer func() { _ = out.Body.Close() }()
 		n, err := io.Copy(stdout, out.Body)
 		if err != nil {
 			return nil, err
@@ -506,7 +506,7 @@ func cmdS3Ls(ctx context.Context, g *global, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(g.stdout, string(b))
+		_, _ = fmt.Fprintln(g.stdout, string(b))
 	}
 	return nil
 }

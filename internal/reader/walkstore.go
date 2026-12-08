@@ -71,7 +71,7 @@ func (r *Reader) walkLoad(c Chain) map[[32]byte]lookup.Output {
 				m[[32]byte(b)] = rec.Out
 			}
 		}
-		f.Close()
+		_ = f.Close()
 	}
 	if len(r.wf.open) >= maxWalkOpen {
 		for k := range r.wf.open {
@@ -129,7 +129,7 @@ func (r *Reader) walkKeep(c Chain, txid [32]byte, o lookup.Output) {
 		return
 	}
 	_, _ = f.Write(append(line, '\n'))
-	f.Close()
+	_ = f.Close()
 	m[txid] = o
 }
 

@@ -260,18 +260,18 @@ func (b *builder) shape(dir, s string, n int) (*shapeSummary, error) {
 	topics := map[string]bool{}
 	for i, r := range out {
 		if r.err != nil {
-			f.Close()
+			_ = f.Close()
 			return nil, fmt.Errorf("object %d: %w", i, r.err)
 		}
 		var hdr [4]byte
 		binary.BigEndian.PutUint32(hdr[:], uint32(len(r.rec)))
-		bw.Write(hdr[:])
-		bw.Write(r.rec)
+		_, _ = bw.Write(hdr[:])
+		_, _ = bw.Write(r.rec)
 		bytes += len(r.rec)
 		topics[string(r.rec[5:5+int(r.rec[4])])] = true
 	}
 	if err := bw.Flush(); err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, err
 	}
 	if err := f.Close(); err != nil {
@@ -569,7 +569,7 @@ func checkSet(ctx context.Context, set string, m *manifest, n int, hd chaintrack
 			}
 			rec := make([]byte, binary.BigEndian.Uint32(hdr[:]))
 			if _, err := io.ReadFull(r, rec); err != nil {
-				f.Close()
+				_ = f.Close()
 				return err
 			}
 			if i%step != 0 {
@@ -590,7 +590,7 @@ func checkSet(ctx context.Context, set string, m *manifest, n int, hd chaintrack
 			kinds[string(a.Kind)]++
 			checked++
 		}
-		f.Close()
+		_ = f.Close()
 		fmt.Printf("%-8s %d checked, admitted as %v\n", s, checked, kinds)
 	}
 	if bad > 0 {

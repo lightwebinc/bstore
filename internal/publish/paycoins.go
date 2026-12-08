@@ -220,8 +220,10 @@ func (p *Publisher) proveCoins(ctx context.Context) {
 func (p *Publisher) waitFill(wait time.Duration) {
 	done := make(chan struct{})
 	go func() {
-		p.splitMu.Lock()
-		p.splitMu.Unlock()
+		func() {
+			p.splitMu.Lock()
+			defer p.splitMu.Unlock()
+		}()
 		close(done)
 	}()
 	select {

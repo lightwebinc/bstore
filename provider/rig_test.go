@@ -96,7 +96,7 @@ func (r *rig) config(dir string) *Config {
 		r.t.Fatal(err)
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
-	ln.Close()
+	_ = ln.Close()
 	c := &Config{Data: dir, Listen: fmt.Sprintf("127.0.0.1:%d", port), TLSCert: r.cert, TLSKey: r.key,
 		PublicURL: fmt.Sprintf("https://127.0.0.1:%d/store", port), Node: r.srv.URL, Settle: "arcade:" + r.srv.URL + "/arcade",
 		Headers: r.srv.URL, Buckets: []BucketConfig{{Bucket: testBucket}}, TreeCount: 4,

@@ -59,7 +59,7 @@ func TestFundingsSurviveARestart(t *testing.T) {
 	if _, err := f.Write(make([]byte, fundingRecord/2)); err != nil {
 		t.Fatal(err)
 	}
-	f.Close()
+	_ = f.Close()
 	b, err = loadFundings(dir, nil, now)
 	if err != nil {
 		t.Fatal(err)

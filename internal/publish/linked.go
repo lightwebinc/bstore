@@ -197,7 +197,7 @@ func syncDirs(dirs map[string]bool) error {
 			f, err := os.Open(d)
 			if err == nil {
 				err = f.Sync()
-				f.Close()
+				_ = f.Close()
 			}
 			if err != nil {
 				mu.Lock()

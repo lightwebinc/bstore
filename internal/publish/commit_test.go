@@ -168,7 +168,7 @@ func TestCommitSyncErrorFailsTheGroup(t *testing.T) {
 			// With syncfs the first group syncs twice (data, renames) and
 			// every later sync fails.
 			var calls atomic.Int64
-			c := testCommitter(syncfs, func(f *os.File) error {
+			c := testCommitter(syncfs, func(_ *os.File) error {
 				first.Do(func() {
 					close(entered)
 					<-gate
@@ -271,7 +271,7 @@ func TestCommitWriteAllAndSyncs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if err := c.syncFile(f); err != nil {
 		t.Fatal(err)
 	}

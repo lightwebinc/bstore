@@ -81,9 +81,11 @@ func CheckBucket(s string) error {
 	return nil
 }
 
-// RecordsTopic and BlobTopic are a bucket's two topics.
+// RecordsTopic is a bucket's records topic.
 func RecordsTopic(bucket string) string { return RecordsPrefix + bucket }
-func BlobTopic(bucket string) string    { return BlobPrefix + bucket }
+
+// BlobTopic is a bucket's blob topic.
+func BlobTopic(bucket string) string { return BlobPrefix + bucket }
 
 // S3Name is a bucket identifier as an S3 bucket name (spec section 16.1),
 // and whether the gateway refuses it for S3 use (the sthree- prefix).
@@ -168,7 +170,7 @@ func CheckMetaKey(s string) bool {
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !lower(c) && !(c >= '0' && c <= '9') && c != '-' {
+		if !lower(c) && (c < '0' || c > '9') && c != '-' {
 			return false
 		}
 	}

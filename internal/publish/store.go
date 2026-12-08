@@ -311,7 +311,7 @@ func (s *Store) readInto(h [32]byte, fresh bool, buf []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	fi, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -332,19 +332,11 @@ func (s *Store) readInto(h [32]byte, fresh bool, buf []byte) ([]byte, error) {
 }
 
 // pin keeps an object from Trim while something refers to it (an outbox
-// item that sends it by reference); unpinOne releases one pin.
+// item that sends it by reference).
 func (s *Store) pin(h [32]byte) {
 	s.mu.Lock()
 	s.pins[h]++
 	s.mu.Unlock()
-}
-
-func (s *Store) unpinOne(h [32]byte) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.pins[h]--; s.pins[h] <= 0 {
-		delete(s.pins, h)
-	}
 }
 
 // pinFresh is pin that also carries the object's freshness when a stage of
@@ -438,10 +430,10 @@ func (s *Store) Grown() int64 { return s.grown.Load() }
 
 // Trim removes objects no closure names that are older than orphanAge
 // (what a put cut short left), then the least recently used closures
-// until the objects held take at most max bytes; never a busy closure, a
+// until the objects held take at most limit bytes; never a busy closure, a
 // pinned object, or an object another remaining closure names. It returns
 // the bytes held after.
-func (s *Store) Trim(max int64) (int64, error) {
+func (s *Store) Trim(limit int64) (int64, error) {
 	s.grown.Store(0)
 	ents, err := os.ReadDir(filepath.Join(s.dir, "roots"))
 	if err != nil {
@@ -478,7 +470,7 @@ func (s *Store) Trim(max int64) (int64, error) {
 	}
 	// Orphans.
 	cut := time.Now().Add(-orphanAge)
-	_ = filepath.WalkDir(filepath.Join(s.dir, "objects"), func(path string, d os.DirEntry, err error) error {
+	_ = filepath.WalkDir(filepath.Join(s.dir, "objects"), func(_ string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
@@ -492,12 +484,12 @@ func (s *Store) Trim(max int64) (int64, error) {
 		return nil
 	})
 	total := s.bytes()
-	if total <= max {
+	if total <= limit {
 		return total, nil
 	}
 	sort.Slice(roots, func(i, j int) bool { return roots[i].at.Before(roots[j].at) })
 	for _, r := range roots {
-		if total <= max {
+		if total <= limit {
 			break
 		}
 		s.mu.Lock()

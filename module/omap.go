@@ -86,9 +86,3 @@ func (o *omap[V]) values() []V {
 	}
 	return out
 }
-
-func (o *omap[V]) clear() {
-	o.m = map[string]oval[V]{}
-	o.order = nil
-	o.dead = 0
-}

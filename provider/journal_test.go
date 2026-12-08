@@ -147,8 +147,8 @@ func TestStateLoadsCheckpointFilesAndLog(t *testing.T) {
 	// A cut line at the end, as a crash leaves one.
 	f, _ := os.OpenFile(logPath(dir, 0), os.O_APPEND|os.O_WRONLY, 0o600)
 	_, _ = f.WriteString(`{"entries":[{"c":"e9"`)
-	f.Close()
-	l.close()
+	_ = f.Close()
+	_ = l.close()
 	st := loadSaved(t, dir)
 	if st.Entries["e0"] == nil || st.Entries["e1"] == nil || st.Entries["e9"] != nil {
 		t.Fatalf("entries %v", st.Entries)
@@ -168,12 +168,12 @@ func TestStateLoadsCheckpointFilesAndLog(t *testing.T) {
 	// A checkpoint at generation 2 leaves generation 1 alone and takes 2 on.
 	l1, _ := openLog(dir, 1)
 	_, _ = l1.append(&logRow{Entries: []EntryRec{{C: "stale"}}})
-	l1.flush()
-	l1.close()
+	_ = l1.flush()
+	_ = l1.close()
 	l2, _ := openLog(dir, 2)
 	_, _ = l2.append(&logRow{Entries: []EntryRec{{C: "fresh"}}})
-	l2.flush()
-	l2.close()
+	_ = l2.flush()
+	_ = l2.close()
 	cp := &State{path: filepath.Join(dir, "state.json"), LogGen: 2, Holdings: map[string]*Holding{}, Entries: map[string]*EntryRec{}}
 	if err := cp.save(); err != nil {
 		t.Fatal(err)

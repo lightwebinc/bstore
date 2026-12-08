@@ -51,7 +51,7 @@ func loadNotTaken(data string) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		var l struct {
@@ -72,11 +72,11 @@ func (p *Provider) noteTxid(txid string) error {
 	}
 	raw, _ := json.Marshal(map[string]any{"txid": txid, "at": p.now().Unix()})
 	if _, err := f.Write(append(raw, '\n')); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	return f.Close()
@@ -186,7 +186,7 @@ func noteWord(s string) bool {
 		return false
 	}
 	for _, c := range s {
-		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
 			return false
 		}
 	}

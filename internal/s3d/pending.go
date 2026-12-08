@@ -130,7 +130,7 @@ func openState(dir string, now func() time.Time) (*state, error) {
 				s.unindex(l.Drop)
 			}
 		}
-		f.Close()
+		_ = f.Close()
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -251,7 +251,7 @@ func (s *state) compactLocked() error {
 		s.done.Wait()
 	}
 	if s.log != nil {
-		s.log.Close()
+		_ = s.log.Close()
 		s.log = nil
 	}
 	var b strings.Builder

@@ -59,7 +59,7 @@ func (q *Request) Encode() ([]byte, error) {
 	return out, nil
 }
 
-// Hash is SHA-256 of a request's encoding.
+// RequestHash is SHA-256 of a request's encoding.
 func RequestHash(raw []byte) [32]byte { return sha256.Sum256(raw) }
 
 // asRequest wraps a refusal of a request as request, keeping its rule.

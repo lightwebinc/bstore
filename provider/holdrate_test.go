@@ -353,7 +353,7 @@ func (run *holdRun) post(t *testing.T, topic string, beef []byte) (code, wait in
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	body, _ := io.ReadAll(res.Body)
 	if res.StatusCode != http.StatusOK {
 		wait, _ = strconv.Atoi(res.Header.Get("Retry-After"))
@@ -431,7 +431,8 @@ func (run *holdRun) runAsGateway(t *testing.T) float64 {
 	wg.Wait()
 	firstPass := time.Since(start)
 	for _, it := range left {
-		for !run.gatewaySubmit(t, it.topic, it.beef, &busy) {
+		for sent := false; !sent; {
+			sent = run.gatewaySubmit(t, it.topic, it.beef, &busy)
 		}
 	}
 	took := run.waitHeld(t, start)
@@ -629,7 +630,7 @@ func TestLogBringsBackHoldingsAfterACrash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer q.log.close()
+	defer func() { _ = q.log.close() }()
 	held := 0
 	for _, put := range run.puts {
 		if e := q.st.Entries[put.C]; e != nil && e.Decision == decisionHeld {

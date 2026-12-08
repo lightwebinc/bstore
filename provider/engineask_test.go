@@ -38,7 +38,7 @@ func TestProviderAsksTheEngineForItsBuckets(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := r.start(cfg, false)
-	defer p.Close()
+	defer func() { _ = p.Close() }()
 
 	select {
 	case a := <-got:

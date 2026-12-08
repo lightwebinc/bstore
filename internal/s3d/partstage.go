@@ -298,7 +298,7 @@ func (w *partWriter) syncs() []func() error {
 			if err != nil {
 				return err
 			}
-			defer f.Close()
+			defer func() { _ = f.Close() }()
 			return f.Sync()
 		})
 	}
@@ -346,13 +346,13 @@ func (p *partFile) syncs() []func() error {
 		if err != nil {
 			return err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		return f.Sync()
 	}}
 }
 
 func (p *partFile) abort() {
-	p.f.Close()
+	_ = p.f.Close()
 	_ = os.Remove(p.path)
 }
 

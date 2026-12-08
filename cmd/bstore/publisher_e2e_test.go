@@ -263,7 +263,7 @@ func TestPublisherE2E(t *testing.T) {
 		e.fail("the hold output is spent before the settlement was forwarded: %s", by)
 	}
 	e.ok("settle killed mid-settlement: settlement %s recorded and never sent", saved[:12])
-	out = e.must(writer, 0, "settle", "-entry", entry)
+	_ = e.must(writer, 0, "settle", "-entry", entry)
 	race = readRace(t, writer, entry)
 	if race.State != publish.RaceSettled || race.Settlement.Txid != saved || len(race.Settlement.Payees) != 2 {
 		e.fail("after the restart: %s %+v", race.State, race.Settlement)
@@ -480,7 +480,7 @@ func (e *pubRig) hostHas(bucket, txid string) bool {
 	if err != nil {
 		return false
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var a struct {
 		Outputs []json.RawMessage `json:"outputs"`
 	}
@@ -501,7 +501,7 @@ func readRace(t *testing.T, home, entry string) *publish.Race {
 	return &r
 }
 
-func blobHashes(t *testing.T, content []byte) [][32]byte {
+func blobHashes(_ *testing.T, content []byte) [][32]byte {
 	var out [][32]byte
 	for i := 0; i < len(content); i += storerec.BlobSize {
 		out = append(out, sha256.Sum256(content[i:min(i+storerec.BlobSize, len(content))]))

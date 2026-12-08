@@ -35,8 +35,6 @@ type mapState struct {
 
 func newMapState() *mapState { return &mapState{levels: [][][32]byte{nil}, named: map[[32]byte]bool{}} }
 
-func (m *mapState) size() int { return len(m.keys) }
-
 // root is the map root.
 func (m *mapState) root() [32]byte {
 	if len(m.keys) == 0 {
@@ -202,19 +200,6 @@ func (m *mapState) apply(t *storerec.Bucket) string {
 	return ""
 }
 
-// clone is an independent copy: the branch's map moves to a child, and a
-// second child (a reorganisation) folds from a copy.
-func (m *mapState) clone() *mapState {
-	n := &mapState{keys: append([]string(nil), m.keys...), cs: append([][32]byte(nil), m.cs...), named: make(map[[32]byte]bool, len(m.named))}
-	for _, l := range m.levels {
-		n.levels = append(n.levels, append([][32]byte(nil), l...))
-	}
-	for c := range m.named {
-		n.named[c] = true
-	}
-	return n
-}
-
 // proveObject is the honest object answer for k (storerec Map.ProveObject
 // over the kept tree): the entry's context, or the leaves that prove k
 // absent or name its entry unheld.
@@ -237,9 +222,9 @@ func (m *mapState) proveObject(k string, held func([32]byte) bool) (*storerec.En
 }
 
 // provePage is the honest page for prefix p after a (storerec
-// Map.ProvePage over the kept tree), at most max entries, stopping at the
+// Map.ProvePage over the kept tree), at most limit entries, stopping at the
 // first entry in range that held refuses (role 2).
-func (m *mapState) provePage(p, a string, max int, held func([32]byte) bool) ([]storerec.PageEntry, []storerec.MapLeaf) {
+func (m *mapState) provePage(p, a string, limit int, held func([32]byte) bool) ([]storerec.PageEntry, []storerec.MapLeaf) {
 	n := len(m.keys)
 	// The first key that is neither at or before a nor before p.
 	s := m.upper(a)
@@ -252,13 +237,13 @@ func (m *mapState) provePage(p, a string, max int, held func([32]byte) bool) ([]
 		leaves = append(leaves, m.leafAt(storerec.RoleBefore, s-1))
 	}
 	i := s
-	for ; i < n && len(entries) < max && strings.HasPrefix(m.keys[i], p) && m.keys[i] > a; i++ {
+	for ; i < n && len(entries) < limit && strings.HasPrefix(m.keys[i], p) && m.keys[i] > a; i++ {
 		if !held(m.cs[i]) {
 			return entries, append(leaves, m.leafAt(storerec.RoleUnheld, i))
 		}
 		entries = append(entries, storerec.PageEntry{Key: m.keys[i], C: m.cs[i], Ctx: storerec.EntryContext{Index: uint64(i), Path: m.path(i)}})
 	}
-	if len(entries) < max && i < n {
+	if len(entries) < limit && i < n {
 		leaves = append(leaves, m.leafAt(storerec.RoleAfter, i))
 	}
 	return entries, leaves

@@ -30,7 +30,7 @@ func (r *rig) post(base, topic string, beef []byte) (int, string) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(res.Body)
 	return res.StatusCode, string(b)
 }
@@ -182,7 +182,7 @@ func TestFeedListener(t *testing.T) {
 			t.Fatal(err)
 		}
 		b, _ := io.ReadAll(res.Body)
-		res.Body.Close()
+		_ = res.Body.Close()
 		if ok, why := taken(t, string(b), topic); res.StatusCode != http.StatusOK || !ok {
 			t.Fatalf("feed submission %d: %d taken=%v %q", n, res.StatusCode, ok, why)
 		}
@@ -191,7 +191,7 @@ func TestFeedListener(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res.Body.Close()
+	_ = res.Body.Close()
 	if res.StatusCode != http.StatusNotFound {
 		t.Fatalf("a public route on the feed listener: %d", res.StatusCode)
 	}
@@ -244,7 +244,7 @@ func TestFeederIsAnsweredBeforeTheTake(t *testing.T) {
 			return 0, ""
 		}
 		b, _ := io.ReadAll(res.Body)
-		res.Body.Close()
+		_ = res.Body.Close()
 		return res.StatusCode, string(b)
 	}
 	asyncTaken := func() float64 {

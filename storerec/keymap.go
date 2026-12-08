@@ -64,6 +64,7 @@ func (m Map) Clone() Map {
 // Status is a rooted token's fold status (spec section 12.2).
 type Status string
 
+// The fold statuses.
 const (
 	StatusConsistent  Status = "consistent"
 	StatusMapMismatch Status = "map-mismatch"
@@ -395,6 +396,8 @@ func (m Map) leaf(keys []string, role uint64, i int) MapLeaf {
 // ObjectResult is what an object answer proves about key k.
 type ObjectResult int
 
+// The results of an object answer: the entry found, the key absent, or the
+// key present with its entry unheld.
 const (
 	ObjectFound ObjectResult = iota + 1
 	ObjectAbsent
@@ -502,11 +505,11 @@ func above(k, p, a string) bool   { return k > a && !strings.HasPrefix(k, p) && 
 
 // CheckPage is a reader's check of a list or export page (spec section
 // 11.3) against a token of count keys and root, for prefix p (empty for
-// export), after a, and the page maximum max (256 for list, 512 for
+// export), after a, and the page maximum limit (256 for list, 512 for
 // export). Every entry's and every leaf's path is checked first (rule
 // path), then checks 1 to 4 in order (rules check-1 to check-4). A page that
 // fails is incomplete and names the host.
-func CheckPage(count uint64, root [32]byte, p, a string, max int, entries []PageEntry, leaves []MapLeaf) error {
+func CheckPage(count uint64, root [32]byte, p, a string, limit int, entries []PageEntry, leaves []MapLeaf) error {
 	for _, e := range entries {
 		if !proves(e.Key, e.C, e.Ctx.Index, e.Ctx.Path, count, root) {
 			return mapErr("path")
@@ -531,7 +534,7 @@ func CheckPage(count uint64, root [32]byte, p, a string, max int, entries []Page
 	for i, e := range entries {
 		answered[i] = PageKey{Index: e.Ctx.Index, Key: e.Key}
 	}
-	return CheckPageOrder(count, p, a, max, answered, pageKey(r0), pageKey(r1), pageKey(r2))
+	return CheckPageOrder(count, p, a, limit, answered, pageKey(r0), pageKey(r1), pageKey(r2))
 }
 
 // PageKey is a page position: an index and the key there.
@@ -550,7 +553,7 @@ func pageKey(l *MapLeaf) *PageKey {
 // CheckPageOrder is checks 1 to 4 of spec section 11.3 on positions whose
 // paths are already proven: the answered entries, and the role 0, role 1
 // and role 2 leaves (nil when absent).
-func CheckPageOrder(count uint64, p, a string, max int, answered []PageKey, r0, r1, r2 *PageKey) error {
+func CheckPageOrder(count uint64, p, a string, limit int, answered []PageKey, r0, r1, r2 *PageKey) error {
 	var s uint64
 	switch {
 	case len(answered) > 0:
@@ -582,7 +585,7 @@ func CheckPageOrder(count uint64, p, a string, max int, answered []PageKey, r0, 
 	}
 	// 4. unless full or stopped at role 2: role 1 exactly when the next index
 	// is below count, at it, strictly after the range.
-	if len(answered) != max && r2 == nil {
+	if len(answered) != limit && r2 == nil {
 		if (r1 != nil) != (next < count) {
 			return mapErr("check-4")
 		}
@@ -593,9 +596,9 @@ func CheckPageOrder(count uint64, p, a string, max int, answered []PageKey, r0, 
 	return nil
 }
 
-// ProvePage is the honest page for prefix p after a of at most max entries,
+// ProvePage is the honest page for prefix p after a of at most limit entries,
 // stopping at the first entry in range that held refuses (role 2).
-func (m Map) ProvePage(p, a string, max int, held func([32]byte) bool) ([]PageEntry, []MapLeaf) {
+func (m Map) ProvePage(p, a string, limit int, held func([32]byte) bool) ([]PageEntry, []MapLeaf) {
 	keys := m.Keys()
 	n := len(keys)
 	s := n
@@ -613,13 +616,13 @@ func (m Map) ProvePage(p, a string, max int, held func([32]byte) bool) ([]PageEn
 		leaves = append(leaves, m.leaf(keys, RoleBefore, s-1))
 	}
 	i := s
-	for ; i < n && len(entries) < max && inRange(keys[i], p, a); i++ {
+	for ; i < n && len(entries) < limit && inRange(keys[i], p, a); i++ {
 		if !held(m[keys[i]]) {
 			return entries, append(leaves, m.leaf(keys, RoleUnheld, i))
 		}
 		entries = append(entries, PageEntry{Key: keys[i], C: m[keys[i]], Ctx: EntryContext{Index: uint64(i), Path: m.path(keys, i)}})
 	}
-	if len(entries) < max && i < n {
+	if len(entries) < limit && i < n {
 		leaves = append(leaves, m.leaf(keys, RoleAfter, i))
 	}
 	return entries, leaves

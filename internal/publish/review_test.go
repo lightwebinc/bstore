@@ -325,8 +325,10 @@ func TestFailedPutReleasesItsHold(t *testing.T) {
 	}
 	// The fill a take started has finished: no hold output appears behind
 	// the reclaim.
-	r.p.holdMu.Lock()
-	r.p.holdMu.Unlock()
+	func() {
+		r.p.holdMu.Lock()
+		defer r.p.holdMu.Unlock()
+	}()
 	// One taken by a run that stopped before its entry.
 	hs := r.p.Holds()
 	_ = r.p.updateHold(hs[0], func(x *HoldRecord) { x.Used = true })
@@ -402,7 +404,7 @@ func TestAnswerBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if n, err := io.Copy(io.Discard, res.Body); err == nil || n > 1<<20 {
 		t.Fatalf("read %d bytes past the bound: %v", n, err)
 	}

@@ -360,7 +360,7 @@ func TestProviderE2E(t *testing.T) {
 	}
 	res, err := e.client.Get(adA.Ad.URL)
 	if err == nil {
-		res.Body.Close()
+		_ = res.Body.Close()
 	}
 	if err != nil || res.StatusCode != 404 {
 		e.fail("a damaged root is still served")
@@ -488,7 +488,7 @@ func (p *proc) start(e *e2e) {
 		if err != nil {
 			return false
 		}
-		res.Body.Close()
+		_ = res.Body.Close()
 		return res.StatusCode == 200
 	})
 	e.t.Cleanup(func() { _ = cmd.Process.Kill() })
@@ -519,7 +519,7 @@ func (p *proc) metric(name, label string) float64 {
 	if err != nil {
 		return 0
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	sc := bufio.NewScanner(res.Body)
 	total := 0.0
 	for sc.Scan() {
@@ -578,7 +578,7 @@ func (e *e2e) rangeFaulty() *faultyServer {
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t := f.target.Load()
 		if t == nil {
-			http.Error(w, "no target", 502)
+			http.Error(w, "no target", http.StatusBadGateway)
 			return
 		}
 		rp := httputil.NewSingleHostReverseProxy(t)
@@ -662,7 +662,7 @@ func (e *e2e) startHost(refhost, node string) string {
 		if err != nil {
 			return false
 		}
-		res.Body.Close()
+		_ = res.Body.Close()
 		return res.StatusCode == 200
 	})
 	return base
@@ -700,7 +700,7 @@ func freePort(t *testing.T) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	return ln.Addr().(*net.TCPAddr).Port
 }
 

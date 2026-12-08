@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-func sprintf(format string, args ...any) string { return fmt.Sprintf(format, args...) }
-
 // replayCache answers a signed write sent again byte for byte with the
 // answer the first one got, without reading its body or writing anything:
 // a captured request cannot publish twice, nor publish other bytes under
@@ -135,7 +133,7 @@ func (s *Server) replayed(w http.ResponseWriter, r *http.Request, a *Auth, f fun
 	if a.Presign {
 		exp := r.URL.Query().Get("X-Amz-Expires")
 		var secs int64
-		fmt.Sscan(exp, &secs)
+		_, _ = fmt.Sscan(exp, &secs)
 		until = a.Time.Add(time.Duration(secs) * time.Second)
 	}
 	e, done, busy := s.replay.begin(a.Seed, a.Key.ID, until)

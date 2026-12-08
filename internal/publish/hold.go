@@ -34,8 +34,6 @@ import (
 // always leaves the pool one spendable coin, for the funding trees and
 // fees a put needs meanwhile.
 
-// ErrNoHold is a put that asked for a bounty when no mined hold output of
-// that value was ready within HoldWait; minting more is under way.
 // The funding a gateway keeps ready, by default. Every output is minted and
 // mined before a put spends it, and what is minted to replace it is usable
 // from the next block, so one identity's sustained puts per block interval
@@ -55,6 +53,8 @@ const (
 	DefaultPieceWorkers = 16
 )
 
+// ErrNoHold is a put that asked for a bounty when no mined hold output of
+// that value was ready within HoldWait; minting more is under way.
 var ErrNoHold = errors.New("publish: no mined hold output is ready for the bounty yet")
 
 const (

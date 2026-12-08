@@ -42,11 +42,11 @@ type sessions struct {
 	evicted func(why string)
 }
 
-func newSessions(max, maxSeen int, ttl time.Duration, now func() time.Time, evicted func(string)) *sessions {
+func newSessions(limit, maxSeen int, ttl time.Duration, now func() time.Time, evicted func(string)) *sessions {
 	if evicted == nil {
 		evicted = func(string) {}
 	}
-	return &sessions{max: max, maxSeen: maxSeen, ttl: ttl, now: now, order: list.New(), byNonce: map[string]*session{}, evicted: evicted}
+	return &sessions{max: limit, maxSeen: maxSeen, ttl: ttl, now: now, order: list.New(), byNonce: map[string]*session{}, evicted: evicted}
 }
 
 func (s *sessions) add(nonce, peerNonce string, peer *ec.PublicKey) {

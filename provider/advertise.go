@@ -405,7 +405,7 @@ func (p *Provider) finishAdTx(tx *transaction.Transaction, mp *transaction.Merkl
 // queueAd puts an advertisement on the outbox for every host and the
 // facade, on the records topic of each bucket, and tm_uhrp when set, and
 // returns the rows queued; the caller holds p.mu.
-func (p *Provider) queueAd(h *Holding, txid string, beef []byte, buckets []string) []Outgoing {
+func (p *Provider) queueAd(_ *Holding, txid string, beef []byte, buckets []string) []Outgoing {
 	var topics []string
 	for _, b := range buckets {
 		topics = append(topics, storerec.RecordsTopic(b))

@@ -175,14 +175,14 @@ func ParseServed(raw string, buckets []string) ([]string, error) {
 var digits = regexp.MustCompile(`^[0-9]+$`)
 var rateRE = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 
-func integer(name, raw string, def, min int) (int, error) {
+func integer(name, raw string, def, least int) (int, error) {
 	v := strings.TrimSpace(raw)
 	if v == "" {
 		return def, nil
 	}
 	n, err := strconv.ParseInt(v, 10, 64)
-	if !digits.MatchString(v) || err != nil || n > termsroute.MaxSafe || n < int64(min) {
-		return 0, fmt.Errorf("%s: %q is not an integer of at least %d", name, raw, min)
+	if !digits.MatchString(v) || err != nil || n > termsroute.MaxSafe || n < int64(least) {
+		return 0, fmt.Errorf("%s: %q is not an integer of at least %d", name, raw, least)
 	}
 	return int(n), nil
 }

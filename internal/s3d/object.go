@@ -434,11 +434,11 @@ type body struct {
 	check  func() *s3Error
 }
 
-// openBody prepares a write's body of at most max bytes (spec section
+// openBody prepares a write's body of at most limit bytes (spec section
 // 16.1): Content-Length required; aws-chunked bodies decoded, their chunk
 // signatures and trailing checksums checked; a signed payload hash
 // checked; Content-MD5 checked.
-func (s *Server) openBody(r *http.Request, a *Auth, max int64) (*body, *s3Error) {
+func (s *Server) openBody(r *http.Request, a *Auth, limit int64) (*body, *s3Error) {
 	length := r.ContentLength
 	enc := r.Header.Get("Content-Encoding")
 	chunked := strings.HasPrefix(a.Payload, "STREAMING-") || hasToken(enc, "aws-chunked")
@@ -455,7 +455,7 @@ func (s *Server) openBody(r *http.Request, a *Auth, max int64) (*body, *s3Error)
 		}
 		length = n
 	}
-	if length > max {
+	if length > limit {
 		return nil, errTooLarge
 	}
 	var md5want []byte

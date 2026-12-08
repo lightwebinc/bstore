@@ -74,7 +74,6 @@ func (b *Built) Pieces(bucket string, writer []byte) []*Piece {
 type Streaming struct {
 	chunker *chirp.Chunker
 	proof   *commit.SegmentWriter
-	content [32]byte
 	n       uint64
 }
 
@@ -90,7 +89,7 @@ func (s *Streaming) Write(p []byte) (int, error) {
 		return 0, fmt.Errorf("%w: over 2^43 bytes", ErrSize)
 	}
 	n, err := s.chunker.Write(p)
-	s.proof.Write(p[:n])
+	_, _ = s.proof.Write(p[:n])
 	s.n += uint64(n)
 	return n, err
 }
@@ -216,7 +215,7 @@ func VerifyClosure(e *Entry, fetch chirp.Fetch, proof bool) (*chirp.Closure, err
 			if err != nil || sha256.Sum256(o) != bl.Hash {
 				return nil, ruled(ErrClosure, "missing")
 			}
-			w.Write(o)
+			_, _ = w.Write(o)
 		}
 		if w.Root() != e.ProofRoot {
 			return nil, ErrProofRoot

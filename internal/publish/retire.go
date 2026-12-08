@@ -55,7 +55,7 @@ func (p *Publisher) loadRetires() error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		var n retireNote
@@ -80,11 +80,11 @@ func (p *Publisher) noteDelete(e *storerec.Entry, txid string) error {
 		return err
 	}
 	if _, err := f.Write(append(raw, '\n')); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {

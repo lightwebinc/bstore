@@ -87,14 +87,14 @@ func cmdS3D(ctx context.Context, g *global, args []string) error {
 		for _, name := range cfg.Identities {
 			dir := cfg.IdentityDir(name)
 			if w, err := bwallet.Open(publish.WalletDir(dir), publish.Profile); err == nil {
-				fmt.Fprintln(g.stdout, "identity", name, w.Signer().IdentityHex(), "(exists)")
+				_, _ = fmt.Fprintln(g.stdout, "identity", name, w.Signer().IdentityHex(), "(exists)")
 				continue
 			}
 			id, err := publish.Init(dir)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(g.stdout, "identity", name, id)
+			_, _ = fmt.Fprintln(g.stdout, "identity", name, id)
 		}
 		return nil
 	case "address", "rescan", "fund":
@@ -116,9 +116,9 @@ func cmdS3D(ctx context.Context, g *global, args []string) error {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(g.stdout, "identity", w.Signer().IdentityHex())
-			fmt.Fprintln(g.stdout, "fund address", addr)
-			fmt.Fprintf(g.stdout, "pool %d output(s), %d satoshis\n", w.Pool.Count(), w.Pool.Balance())
+			_, _ = fmt.Fprintln(g.stdout, "identity", w.Signer().IdentityHex())
+			_, _ = fmt.Fprintln(g.stdout, "fund address", addr)
+			_, _ = fmt.Fprintf(g.stdout, "pool %d output(s), %d satoshis\n", w.Pool.Count(), w.Pool.Balance())
 			return nil
 		case "fund":
 			if *txid != "" || *beef != "" {
@@ -139,9 +139,9 @@ func cmdS3D(ctx context.Context, g *global, args []string) error {
 				if !res.Mined {
 					mined = "not mined yet (held until it mines)"
 				}
-				fmt.Fprintf(g.stdout, "%s %s: %d output(s) to the fund address, %d imported (%d satoshis), %d already held, %d spent\n",
+				_, _ = fmt.Fprintf(g.stdout, "%s %s: %d output(s) to the fund address, %d imported (%d satoshis), %d already held, %d spent\n",
 					res.Txid, mined, res.Paying, res.Added, res.Satoshis, res.Held, res.Spent)
-				fmt.Fprintf(g.stdout, "pool %d output(s), %d satoshis\n", w.Pool.Count(), w.Pool.Balance())
+				_, _ = fmt.Fprintf(g.stdout, "pool %d output(s), %d satoshis\n", w.Pool.Count(), w.Pool.Balance())
 				return nil
 			}
 			if v.RPC == nil || asset == nil || *blocks < 1 {
@@ -152,7 +152,7 @@ func cmdS3D(ctx context.Context, g *global, args []string) error {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(g.stdout, "%d coinbase output(s) pooled; pool %d satoshis\n", n, w.Pool.Balance())
+			_, _ = fmt.Fprintf(g.stdout, "%d coinbase output(s) pooled; pool %d satoshis\n", n, w.Pool.Balance())
 			return nil
 		}
 		if asset == nil {
@@ -168,7 +168,7 @@ func cmdS3D(ctx context.Context, g *global, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(g.stdout, "%d output(s) found; pool %d satoshis\n", n, w.Pool.Balance())
+		_, _ = fmt.Fprintf(g.stdout, "%d output(s) found; pool %d satoshis\n", n, w.Pool.Balance())
 		return nil
 	}
 	// A command holding an identity (bstore holds against a stopped
@@ -181,13 +181,13 @@ func cmdS3D(ctx context.Context, g *global, args []string) error {
 		return err
 	}
 	if cfg.ReadOnly() {
-		fmt.Fprintln(g.stdout, "bstore s3d reads only")
+		_, _ = fmt.Fprintln(g.stdout, "bstore s3d reads only")
 	} else {
 		for _, name := range cfg.Identities {
-			fmt.Fprintf(g.stdout, "bstore s3d identity %s %s\n", name, s.Identity(name))
+			_, _ = fmt.Fprintf(g.stdout, "bstore s3d identity %s %s\n", name, s.Identity(name))
 		}
 	}
-	fmt.Fprintf(g.stdout, "bstore s3d listening on %s\n", s.Addr())
+	_, _ = fmt.Fprintf(g.stdout, "bstore s3d listening on %s\n", s.Addr())
 	<-ctx.Done()
 	return s.Close()
 }

@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -289,7 +288,7 @@ func eachLine(path string, f func(txLine) error) error {
 	if err != nil {
 		return err
 	}
-	defer fh.Close()
+	defer func() { _ = fh.Close() }()
 	sc := bufio.NewScanner(fh)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	for sc.Scan() {
@@ -312,14 +311,14 @@ func appendLines(path string, lines []txLine) error {
 	w := bufio.NewWriterSize(fh, 1<<20)
 	for _, l := range lines {
 		b, _ := json.Marshal(l)
-		w.Write(append(b, '\n'))
+		_, _ = w.Write(append(b, '\n'))
 	}
 	if err := w.Flush(); err != nil {
-		fh.Close()
+		_ = fh.Close()
 		return err
 	}
 	if err := fh.Sync(); err != nil {
-		fh.Close()
+		_ = fh.Close()
 		return err
 	}
 	return fh.Close()
@@ -419,7 +418,7 @@ func serials(root string, n int) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer lf.Close()
+	defer func() { _ = lf.Close() }()
 	if err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX); err != nil {
 		return 0, err
 	}
@@ -440,5 +439,3 @@ func must[T any](v T, err error) T {
 	}
 	return v
 }
-
-var bg = context.Background()

@@ -195,17 +195,17 @@ func (r *Reader) ask(ctx context.Context, host string, q map[string]string) (*lo
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
-	max := r.MaxAnswer
-	if max <= 0 {
-		max = 32 << 20
+	defer func() { _ = res.Body.Close() }()
+	limit := r.MaxAnswer
+	if limit <= 0 {
+		limit = 32 << 20
 	}
-	raw, err := io.ReadAll(io.LimitReader(res.Body, max+1))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(raw)) > max {
-		return nil, fmt.Errorf("an answer over %d bytes", max)
+	if int64(len(raw)) > limit {
+		return nil, fmt.Errorf("an answer over %d bytes", limit)
 	}
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("lookup: %d %s", res.StatusCode, firstLine(raw))

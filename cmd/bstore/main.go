@@ -171,12 +171,12 @@ type global struct {
 // say writes a note to standard error, filtered for the terminal: a note
 // may quote what a host, a node or a record said.
 func (g *global) say(format string, args ...any) {
-	fmt.Fprintln(g.stderr, termsafe.Text(fmt.Sprintf(format, args...)))
+	_, _ = fmt.Fprintln(g.stderr, termsafe.Text(fmt.Sprintf(format, args...)))
 }
 
 // out writes a line to standard output, filtered for the terminal.
 func (g *global) out(format string, args ...any) {
-	fmt.Fprintln(g.stdout, termsafe.Text(fmt.Sprintf(format, args...)))
+	_, _ = fmt.Fprintln(g.stdout, termsafe.Text(fmt.Sprintf(format, args...)))
 }
 
 // logf is the log: standard error when verbose, else nothing.
@@ -230,7 +230,7 @@ func main() {
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs := flag.NewFlagSet("bstore", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.Usage = func() { fmt.Fprint(stderr, usageText) }
+	fs.Usage = func() { _, _ = fmt.Fprint(stderr, usageText) }
 	var (
 		home    = fs.String("home", "", "")
 		bucket  = fs.String("bucket", "", "")
@@ -245,7 +245,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return exitUsage
 	}
 	if *showVer {
-		fmt.Fprintln(stdout, "bstore", version)
+		_, _ = fmt.Fprintln(stdout, "bstore", version)
 		return exitOK
 	}
 	rest := fs.Args()
@@ -255,15 +255,15 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 	switch {
 	case isHelp(rest[0]):
-		fmt.Fprint(stdout, usageText)
+		_, _ = fmt.Fprint(stdout, usageText)
 		return exitOK
 	case rest[0] == "version":
-		fmt.Fprintln(stdout, "bstore", version)
+		_, _ = fmt.Fprintln(stdout, "bstore", version)
 		return exitOK
 	}
 	cmd, ok := commands[rest[0]]
 	if !ok {
-		fmt.Fprintf(stderr, "bstore: unknown command %q\n", termsafe.Text(abbrev(rest[0])))
+		_, _ = fmt.Fprintf(stderr, "bstore: unknown command %q\n", termsafe.Text(abbrev(rest[0])))
 		fs.Usage()
 		return exitUsage
 	}
@@ -277,7 +277,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 	}
 	if err := publish.SetCommitMode(getenv("BSTORE_COMMIT")); err != nil {
-		fmt.Fprintln(stderr, "bstore:", termsafe.Text(err.Error()))
+		_, _ = fmt.Fprintln(stderr, "bstore:", termsafe.Text(err.Error()))
 		return exitUsage
 	}
 	g := &global{home: h, bucket: *bucket, hosts: *hosts, verbose: *verbose, stdin: stdin, stdout: stdout, stderr: stderr, getenv: getenv}
@@ -287,7 +287,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 	code, msg := classify(err)
 	if msg != "" {
-		fmt.Fprintln(stderr, "bstore:", termsafe.Text(msg))
+		_, _ = fmt.Fprintln(stderr, "bstore:", termsafe.Text(msg))
 	}
 	return code
 }
@@ -328,8 +328,8 @@ func (g *global) flagSet(name, help string) *flag.FlagSet {
 	fs.BoolVar(&g.verbose, "v", g.verbose, "verbose (also a global flag)")
 	fs.StringVar(&g.bucket, "bucket", g.bucket, "the bucket (also a global flag)")
 	fs.Usage = func() {
-		fmt.Fprintln(g.stderr, strings.TrimSpace(help))
-		fmt.Fprintln(g.stderr, "\nflags:")
+		_, _ = fmt.Fprintln(g.stderr, strings.TrimSpace(help))
+		_, _ = fmt.Fprintln(g.stderr, "\nflags:")
 		fs.PrintDefaults()
 	}
 	return fs

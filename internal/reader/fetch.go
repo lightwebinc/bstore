@@ -301,11 +301,11 @@ func (o *Object) Object(ctx context.Context, h [32]byte) ([]byte, error) {
 	return o.fetch(ctx, h, chirp.ChunkSize)
 }
 
-// fetch returns the object named h, at most max bytes, from the local copy
+// fetch returns the object named h, at most limit bytes, from the local copy
 // or the first advertiser, in the order h asks them, that serves it as its
 // hash names it. An
 // advertiser serving other bytes is named in the log and skipped.
-func (o *Object) fetch(ctx context.Context, h [32]byte, max uint64) ([]byte, error) {
+func (o *Object) fetch(ctx context.Context, h [32]byte, limit uint64) ([]byte, error) {
 	if o.local != nil {
 		if b, err := o.local.Get(h); err == nil && sha256.Sum256(b) == h {
 			o.noteHeld(h)
@@ -318,7 +318,7 @@ func (o *Object) fetch(ctx context.Context, h [32]byte, max uint64) ([]byte, err
 			break
 		}
 		tried++
-		b, err := o.r.get(ctx, s.objectURL(h), max)
+		b, err := o.r.get(ctx, s.objectURL(h), limit)
 		if err != nil {
 			// Any failure sends the advertiser to the back for a while, so
 			// one that hangs costs a reader once, not on every blob.
@@ -409,8 +409,8 @@ const (
 	fetchTimeout = time.Minute
 )
 
-// get fetches a URL's body, at most max bytes.
-func (r *Reader) get(ctx context.Context, url string, max uint64) ([]byte, error) {
+// get fetches a URL's body, at most limit bytes.
+func (r *Reader) get(ctx context.Context, url string, limit uint64) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -425,16 +425,16 @@ func (r *Reader) get(ctx context.Context, url string, max uint64) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%d", res.StatusCode)
 	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, int64(max)+1))
+	b, err := io.ReadAll(io.LimitReader(res.Body, int64(limit)+1))
 	if err != nil {
 		return nil, err
 	}
-	if uint64(len(b)) > max {
-		return nil, fmt.Errorf("more than %d bytes", max)
+	if uint64(len(b)) > limit {
+		return nil, fmt.Errorf("more than %d bytes", limit)
 	}
 	return b, nil
 }

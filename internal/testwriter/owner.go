@@ -142,7 +142,7 @@ func (c *Chain) Unanchored(ctx context.Context, host string, writer []byte) ([]s
 			return nil, err
 		}
 		raw, _ := io.ReadAll(io.LimitReader(res.Body, 64<<20))
-		res.Body.Close()
+		_ = res.Body.Close()
 		if res.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("unanchored: %d %s", res.StatusCode, raw)
 		}

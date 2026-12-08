@@ -374,7 +374,7 @@ func (s *Server) listen(ctx context.Context) error {
 	if s.cfg.TLSCert != "" {
 		cert, err := tls.LoadX509KeyPair(s.cfg.TLSCert, s.cfg.TLSKey)
 		if err != nil {
-			ln.Close()
+			_ = ln.Close()
 			return err
 		}
 		s.srv.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
@@ -696,7 +696,7 @@ func checkSub(r *http.Request, allowed map[string]bool) *s3Error {
 	return nil
 }
 
-func (s *Server) bucketOp(ctx context.Context, w http.ResponseWriter, r *http.Request, a *Auth, b *bucket, reqID string) (string, *s3Error) {
+func (s *Server) bucketOp(ctx context.Context, w http.ResponseWriter, r *http.Request, a *Auth, b *bucket, _ string) (string, *s3Error) {
 	q := r.URL.Query()
 	switch r.Method {
 	case http.MethodHead:

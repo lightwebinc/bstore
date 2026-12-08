@@ -4,13 +4,17 @@ linters:
   default: standard
   enable:
     - revive
+  # One exclusion, and it is a to-do: the command's S3 client uses the AWS
+  # SDK's upload and download manager, which the SDK has superseded with
+  # transfermanager. Moving is a change to the multipart paths, to be made
+  # and proven on its own; delete this rule with it.
+  exclusions:
+    rules:
+      - path: cmd/bstore/s3client\.go
+        linters:
+          - staticcheck
+        text: "SA1019: .*feature/s3/manager"
 
 formatters:
   enable:
     - gofmt
-
-# Baseline: findings in code older than this commit are not reported, so the
-# lint job gates new and changed code only. The baseline is to be cleared:
-# fix the old findings, then delete this block.
-issues:
-  new-from-rev: 350ec4c1cc2b36134b862a0f0de280290656171e

@@ -106,7 +106,7 @@ func (t limitTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	if res.ContentLength > t.max {
-		res.Body.Close()
+		_ = res.Body.Close()
 		return nil, fmt.Errorf("an answer of %d bytes, over %d", res.ContentLength, t.max)
 	}
 	res.Body = &limitedBody{rc: res.Body, left: t.max}
@@ -180,9 +180,9 @@ func (a *authClient) purse(ctx context.Context, maxPay uint64, pool *bwallet.Poo
 // do sends one request over BRC-104, paying a 402 up to maxPay. A payment
 // the server accepted is broadcast from here too (it is this identity's own
 // transaction; the server broadcasts the same bytes).
-func (a *authClient) do(ctx context.Context, method, url string, headers map[string]string, body []byte, maxPay uint64, max int64) (*Call, error) {
+func (a *authClient) do(ctx context.Context, method, url string, headers map[string]string, body []byte, maxPay uint64, limit int64) (*Call, error) {
 	for try := 0; ; try++ {
-		c, err := a.once(ctx, method, url, headers, body, maxPay, max)
+		c, err := a.once(ctx, method, url, headers, body, maxPay, limit)
 		if err != nil || c.Status != http.StatusTooManyRequests || try == 2 {
 			return c, err
 		}
@@ -199,7 +199,7 @@ func (a *authClient) do(ctx context.Context, method, url string, headers map[str
 	}
 }
 
-func (a *authClient) once(ctx context.Context, method, url string, headers map[string]string, body []byte, maxPay uint64, max int64) (*Call, error) {
+func (a *authClient) once(ctx context.Context, method, url string, headers map[string]string, body []byte, maxPay uint64, limit int64) (*Call, error) {
 	// A call that may pay takes a small coin of its own, when one is
 	// ready: a payment the payee refuses holds only that coin.
 	pool, done := a.p.wallet.Pool, func() {}
@@ -246,14 +246,14 @@ func (a *authClient) once(ctx context.Context, method, url string, headers map[s
 		}
 		return nil, payErr(err)
 	}
-	defer res.Body.Close()
-	if max <= 0 {
-		max = 1 << 20
+	defer func() { _ = res.Body.Close() }()
+	if limit <= 0 {
+		limit = 1 << 20
 	}
-	b, rerr := io.ReadAll(io.LimitReader(res.Body, max+1))
+	b, rerr := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	c := &Call{Status: res.StatusCode, Body: b, retryAfter: res.Header.Get("Retry-After"),
 		Peer: strings.ToLower(res.Header.Get("x-bsv-auth-identity-key")), PaymentHeader: a.sent.header}
-	if rerr != nil || int64(len(b)) > max || res.StatusCode >= 400 {
+	if rerr != nil || int64(len(b)) > limit || res.StatusCode >= 400 {
 		// Not answered, or refused: a payment sent is still the payee's
 		// to broadcast, so it is kept as uncertain, never refunded.
 		if tx := pu.Settle(); tx != nil {
@@ -263,8 +263,8 @@ func (a *authClient) once(ctx context.Context, method, url string, headers map[s
 		if rerr != nil {
 			return nil, rerr
 		}
-		if int64(len(b)) > max {
-			c.Body = b[:max]
+		if int64(len(b)) > limit {
+			c.Body = b[:limit]
 		}
 		return c, nil
 	}

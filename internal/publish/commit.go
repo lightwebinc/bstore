@@ -168,8 +168,8 @@ func (c *committer) write(tmp, path string, b []byte) error {
 	}
 	name := f.Name()
 	if _, err := f.Write(b); err != nil {
-		f.Close()
-		os.Remove(name)
+		_ = f.Close()
+		_ = os.Remove(name)
 		return err
 	}
 	return c.join(tmp, &commitEntry{f: f, tmp: name, path: path, dir: filepath.Dir(path), own: true})
@@ -183,8 +183,8 @@ func (c *committer) writeAll(tmp string, paths []string, bs [][]byte) error {
 	es := make([]*commitEntry, 0, len(paths))
 	fail := func(err error) error {
 		for _, e := range es {
-			e.f.Close()
-			os.Remove(e.tmp)
+			_ = e.f.Close()
+			_ = os.Remove(e.tmp)
 		}
 		return err
 	}
@@ -280,7 +280,7 @@ func (c *committer) commit(g *commitGroup, syncfs func(*os.File) error) {
 	defer func() {
 		for _, e := range g.entries {
 			if e.own {
-				e.f.Close()
+				_ = e.f.Close()
 			}
 		}
 		if f := c.observe.Load(); f != nil {
@@ -310,7 +310,7 @@ func (c *committer) commit(g *commitGroup, syncfs func(*os.File) error) {
 	if err := c.syncAll(data, false, syncfs); err != nil {
 		for _, e := range g.entries {
 			if e.tmp != "" {
-				os.Remove(e.tmp)
+				_ = os.Remove(e.tmp)
 			}
 		}
 		fail(err)
@@ -322,7 +322,7 @@ func (c *committer) commit(g *commitGroup, syncfs func(*os.File) error) {
 	for _, e := range g.entries {
 		if e.tmp != "" {
 			if err := os.Rename(e.tmp, e.path); err != nil {
-				os.Remove(e.tmp)
+				_ = os.Remove(e.tmp)
 				e.err = err
 				continue
 			}
@@ -383,7 +383,7 @@ func (c *committer) syncAll(es []*commitEntry, dirs bool, syncfs func(*os.File) 
 				if err != nil {
 					return err
 				}
-				defer d.Close()
+				defer func() { _ = d.Close() }()
 				return dirSynced(c.fsync(d))
 			})
 		}

@@ -112,7 +112,7 @@ func TestAuthenticatedRoundTrip(t *testing.T) {
 		}
 		var got map[string]string
 		_ = json.NewDecoder(resp.Body).Decode(&got)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		me, _ := cw.GetPublicKey(ctx, wallet.GetPublicKeyArgs{IdentityKey: true}, "")
 		if got["who"] != hexKey(me.PublicKey) || resp.StatusCode != 200 {
 			t.Fatalf("answer %d %v", resp.StatusCode, got)
@@ -134,7 +134,7 @@ func TestAuthenticatedRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := io.ReadAll(res.Body)
-	res.Body.Close()
+	_ = res.Body.Close()
 	if res.StatusCode != 401 || !strings.Contains(string(b), "ERR_AUTH_REPLAYED") {
 		t.Fatalf("replay answered %d %s", res.StatusCode, b)
 	}
@@ -149,7 +149,7 @@ func TestAuthenticatedRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ = io.ReadAll(res.Body)
-	res.Body.Close()
+	_ = res.Body.Close()
 	if res.StatusCode != 401 || !strings.Contains(string(b), "ERR_AUTH_FAILED") {
 		t.Fatalf("forgery answered %d %s", res.StatusCode, b)
 	}
@@ -161,7 +161,7 @@ func TestUnauthenticatedAndPartial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res.Body.Close()
+	_ = res.Body.Close()
 	if res.StatusCode != 200 {
 		t.Fatalf("plain %d", res.StatusCode)
 	}
@@ -171,7 +171,7 @@ func TestUnauthenticatedAndPartial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res.Body.Close()
+	_ = res.Body.Close()
 	if res.StatusCode != 400 {
 		t.Fatalf("partial %d", res.StatusCode)
 	}
@@ -180,7 +180,7 @@ func TestUnauthenticatedAndPartial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res.Body.Close()
+	_ = res.Body.Close()
 	if res.StatusCode != 413 {
 		t.Fatalf("over the cap %d", res.StatusCode)
 	}
@@ -197,7 +197,7 @@ func TestHandshakeBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		res.Body.Close()
+		_ = res.Body.Close()
 		return res.StatusCode
 	}
 	if s := shake(); s != 200 {
@@ -226,7 +226,7 @@ func TestResponseBudgetAndEviction(t *testing.T) {
 			continue
 		}
 		statuses = append(statuses, resp.StatusCode)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 	if statuses[0] != 200 || statuses[1] != 200 || statuses[2] == 200 {
 		t.Fatalf("statuses %v", statuses)

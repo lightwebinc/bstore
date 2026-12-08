@@ -569,16 +569,16 @@ func TestMultipartPartRaceAndRefusal(t *testing.T) {
 		if _, _, err := pw.finish(); err != nil {
 			t.Fatal(err)
 		}
-		max := int64(1 << 40)
+		limit := int64(1 << 40)
 		if closing {
 			up.mu.Lock()
 			up.completing = true
 			up.mu.Unlock()
 		} else {
-			max = 1
+			limit = 1
 		}
 		part := partRecord{Size: c, MD5: "00", Dir: "part-00003.refused"}
-		if e := up.keep(3, part, pw, max); e == nil {
+		if e := up.keep(3, part, pw, limit); e == nil {
 			t.Fatal("kept")
 		}
 		up.mu.Lock()

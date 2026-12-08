@@ -129,11 +129,11 @@ func (s *Store) Save(c *Chain) error {
 		return err
 	}
 	if _, err := f.Write(raw); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
@@ -144,7 +144,7 @@ func (s *Store) Save(c *Chain) error {
 	}
 	if d, err := os.Open(filepath.Dir(s.path)); err == nil {
 		_ = d.Sync()
-		d.Close()
+		_ = d.Close()
 	}
 	return nil
 }
@@ -785,7 +785,7 @@ func (t *Tool) Anchor(ctx context.Context, c *Chain, o Options) (*Report, error)
 			rep.Sent = c.Pending.Txid
 			return rep, t.incomplete(rep)
 		}
-		if err != nil && !(errors.Is(err, ErrIncomplete) && c.Pending == nil && t.minted != nil) {
+		if err != nil && (!errors.Is(err, ErrIncomplete) || c.Pending != nil || t.minted == nil) {
 			return rep, err
 		}
 		if err != nil {

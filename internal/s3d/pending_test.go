@@ -126,7 +126,7 @@ func BenchmarkPendingAdd(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		defer os.RemoveAll(d)
+		defer func() { _ = os.RemoveAll(d) }()
 		dir = d
 	}
 	s, err := openState(dir, time.Now)

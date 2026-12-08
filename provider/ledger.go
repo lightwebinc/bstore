@@ -85,7 +85,7 @@ func openLedger(dir string, now func() time.Time, forgotten []string) (*ledger, 
 		b := make([]byte, 1)
 		if r, err := os.Open(p); err == nil {
 			_, _ = r.ReadAt(b, st.Size()-1)
-			r.Close()
+			_ = r.Close()
 			if b[0] != '\n' {
 				_, _ = f.Write([]byte("\n"))
 			}
