@@ -134,7 +134,9 @@ never another topic, another record, or anything the topic holds.
 Every refusal is raised, so the engine stores nothing for it and the same
 txid offered again is decided again: a copy in a worse BEEF cannot suppress
 the genuine object, and a token refused while the host's headers lagged is
-admitted once they catch up. Every input that spends an output the topic
+admitted once they catch up. overlay-engine answers a final refusal `400`. `unmined` may verify later:
+an engine that reads deferrals answers it `503` (send it again), an older
+one `500`. Every input that spends an output the topic
 holds is retained.
 
 `tm_bstoreblob_<bucket>` is mounted only where `OVERLAY_TOPICS` names it,

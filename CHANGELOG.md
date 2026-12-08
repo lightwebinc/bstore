@@ -5,6 +5,16 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Changed
+
+- A refusal is bcommon's `module.Refused` (bcommon v0.42.0, was v0.40.0). overlay-engine
+  answers a final one `400`, and catch-up does not ask for it again; `unmined` is
+  "not yet", which an engine that reads deferrals answers `503` and asks for
+  again. Before, every refusal was answered `500`.
+- `host-config` (a bound below its floor, a previous coin out of range) is a
+  fault of the host and no longer a refusal: it is still counted and logged,
+  and answered `500`.
+
 ## 0.41.0 - 2026-12-06
 
 ### Added
