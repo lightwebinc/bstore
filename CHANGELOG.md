@@ -16,6 +16,10 @@ until 1.0, a minor release may change the configuration.
   `domain:` line that is malformed is a problem of the list, where it was
   passed over unread.
 
+- The TypeScript package in `host/` carries the release's version (it said
+  0.1.0 at every release), and a tag whose version it does not carry is not
+  released.
+
 ### Fixed
 
 - `scripts/quickstart-check.sh` waited for the held renewal by piping the
