@@ -143,7 +143,8 @@ if ! { [ "$rc" = 0 ] && grep -q ': 200 (paid ' renew.txt; }; then
 	[ "$rc" = 3 ] && grep -q ': 202 (paid ' renew.txt || fail "renew: exit $rc"
 	made=""
 	for _ in $(seq 1 60); do
-		dc logs --no-color provider-a 2>/dev/null | grep -q 'mined; the renewal through [0-9]* is made now' && { made=yes; break; }
+		dc logs --no-color provider-a >provider-a.log 2>/dev/null || true
+		grep -q 'mined; the renewal through [0-9]* is made now' provider-a.log && { made=yes; break; }
 		sleep 2
 	done
 	[ -n "$made" ] || fail "the held renewal was never made"

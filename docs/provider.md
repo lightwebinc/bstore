@@ -419,8 +419,10 @@ one all the same.
 | `owner:<key>` | every entry of this writer key (66 hex digits): those entries are not held, and are declined after the grace. A root is refused as a whole (below) only when every held or undecided entry of it is a refused key's: a root another writer holds too stays, so a refused key cannot have another writer's object dropped by sending an entry for it. The provider sees an entry's writer, not the bucket's owner: the owner's own puts are refused by the owner's key, another writer's by that writer's key |
 | `h:<hex>` | any entry above by the SHA-256 of its text, `kind:value` in lower case (bweb's `bweb abuse hash`), so a list of the worst content can be shared without being a directory of it |
 
-`site:` and `host:` (a web node's) and `origin:`, `domain:` and `key:` (a
-zone renderer's) are passed over. Any other line is a problem: logged once
+A `key:` line is an `owner:` line by its other name, the zone renderer's,
+and refuses the same writer. `site:` and `host:` (a web node's) and
+`origin:` and `domain:` (a zone renderer's) are passed over. Any other
+line, and a line of any kind that is malformed, is a problem: logged once
 a load with its line number, counted in `bstore_deny_problems`; every other
 line applies.
 
