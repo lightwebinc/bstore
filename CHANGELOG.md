@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes. Versions follow [semantic versioning](https://semver.org);
+until 1.0, a minor release may change the configuration.
+
+## Unreleased
+
+## 0.41.0 - 2026-12-06
+
+### Added
+
+- A provider's deny list: `deny_file` names an operator's list of roots,
+  content hashes and writer keys to refuse, in the format bweb's web node
+  reads. A refused root is answered `451`, is not advertised or renewed,
+  and its pieces are dropped after `deny_grace_seconds` (a day by default)
+  ([docs/provider.md](docs/provider.md#refusing-the-deny-list)).
+- `bstore_refused_total{by}` and `bstore_deny_problems`.
+
+## 0.40.1 - 2026-12-06
+
+### Changed
+
+- go-sdk v1.7.11 (was v1.7.8).
+
+## 0.40.0 - 2026-11-28
+
+### Added
+
+- `gateway.List`: a page of a bucket's objects in key order, as
+  `ListObjectsV2` with no prefix and no delimiter answers them, for a
+  program that embeds the gateway ([docs/s3.md](docs/s3.md)).
+
+## 0.39.0 - 2026-11-27
+
+### Added
+
+- `-only-writer KEY` (repeatable) when anchoring: only the writers named
+  are applied and every other writer the token names is held;
+  `-only-writer -` holds every writer ([docs/usage.md](docs/usage.md)).
+
+## 0.38.1 - 2026-11-27
+
+### Fixed
+
+- Adding a bucket a gateway already serves under the same chain is no
+  change on any gateway, not only on one that serves reads only; another
+  chain under the same S3 name is still refused.
+
+Older versions: [Releases](https://github.com/lightwebinc/bstore/releases).

@@ -208,6 +208,21 @@ content and each carrier's overhead (A put, above) to each provider either
 way; the difference is who sends it and who pays for the delivery: one publish
 and each receiver's delivery on the plane, one upload a provider in unicast.
 
+## What each party learns
+
+Stated in the [user guide](user-guide.md) and in [spec.md](spec.md); this
+table only gathers it. Nothing is hidden: encrypt before you put what must
+stay private.
+
+| Party | What it sees | Stated in |
+| --- | --- | --- |
+| An overlay host on a bucket's records topic | entries, keys and sizes. A host on the records topic only is not delivered the objects' bytes | user guide, "It does not: Hide anything"; spec section 3.1 |
+| Anyone who follows the records topic | the same: entries, keys and sizes are public on the records topic | user guide, "It does not: Hide anything" |
+| Anyone watching the chain | the bucket's tokens, funding outputs (one per piece and one for the entry), the hold output's transaction and the settlement; advertisements and renewals. The bytes ride carriers, which are never mined | [On chain and off chain](#on-chain-and-off-chain); spec section 10.2 |
+| A storage provider | the bytes of every object it holds, and an entry's writer (not the bucket's owner). The bytes are served to anyone who asks | user guide, "It does not: Hide anything"; [provider.md](provider.md#refusing-the-deny-list) |
+| A host asked a priced question | the asker, over BRC-104, and the payment transaction it sends | spec section 11.4 |
+| Any reader | everything above that it asks for: object routes are public `GET`s | spec section 10.2 |
+
 ## Known limits
 
 These are not settings. Each is something the tooling or the contract does

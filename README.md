@@ -196,6 +196,7 @@ with what each step costs.
 | Implement a compatible writer, provider, host or reader | [docs/spec.md](docs/spec.md) (the specification) |
 | Know what cannot change once published | [docs/frozen.md](docs/frozen.md) |
 | Use or check the codec and its golden vectors | [docs/codec.md](docs/codec.md) |
+| See what changed, release by release | [CHANGELOG.md](CHANGELOG.md) |
 
 ## Building
 
