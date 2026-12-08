@@ -20,7 +20,7 @@ import (
 	"github.com/lightwebinc/bcommon/acceptance"
 	"github.com/lightwebinc/bcommon/feepolicy"
 
-	"github.com/lightwebinc/bstore/chaincfg"
+	"github.com/lightwebinc/bcommon/chaincfg"
 	"github.com/lightwebinc/bstore/internal/acceptcfg"
 	"github.com/lightwebinc/bstore/internal/anchor"
 	"github.com/lightwebinc/bstore/internal/publish"

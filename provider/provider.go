@@ -42,9 +42,9 @@ import (
 	"github.com/lightwebinc/bcommon/publish"
 	"github.com/lightwebinc/bcommon/purse"
 
+	"github.com/lightwebinc/bcommon/chaincfg"
 	"github.com/lightwebinc/bstore/auth104"
 	"github.com/lightwebinc/bstore/backend"
-	"github.com/lightwebinc/bstore/chaincfg"
 	"github.com/lightwebinc/bstore/storerec"
 )
 
