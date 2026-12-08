@@ -5,6 +5,8 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+## 0.43.0 - 2026-12-08
+
 ### Changed
 
 - The module reads its header source by bcommon's `headers.ModuleSource`
