@@ -972,7 +972,7 @@ mutual authentication over BRC-104:
 | --- | --- | --- | --- |
 | `<front>/challenge` | POST | JSON `{"request": <base64 of the request encoding>, "entry": <txid, optional>}` | `200` with the signed response (`application/cbor`); `402` with BRC-105's headers when priced; `422` with `{"error": <label>}` for a request it refuses (`request`, `seed`, `unknown-root`); a refusal of a request that came with a payment the front did not take carries `"notTaken"`, section 10.4 |
 | `<front>/renew` | POST | JSON `{"root": <64 hex>, "until": <Unix seconds>}` | `402` first; once paid, `200` with `{"advertisement": <BEEF base64>}` |
-| `<front>/settle` | POST | JSON BRC-29 remittance (below) | `200` once accepted; `400` if the output is not derivable for this key |
+| `<front>/settle` | POST | JSON BRC-29 remittance (below) | `200` once accepted; `400` if the output is not derivable for this key; `503` with `Retry-After` when the provider could not check it now (its own headers or node did not answer), which refuses nothing: the writer sends it again (clarification C33) |
 | `<front>/terms` | GET | | JSON, informative (below) |
 
 The `settle` body is `{"entry": <txid>, "rank": <1 to 16>, "transaction":
@@ -1839,8 +1839,10 @@ bstore writes no code another application already has. It takes from
 bcommon `cbor`, `record`, `guard`, `pushdrop`, `carrier`, `chaintoken`,
 `producer`, `funding`, `commit` (RFC 6962 roots and paths), `lookup`,
 `hostset`, `publish`, `verify`, `headers`, `purse` (the 402 legs),
-`chainview` and `nodeapi` (spend evidence), and the TypeScript package for
-the host module. Two additions belong in bcommon rather than here: `commit`
+`chainview` and `nodeapi` (spend evidence), `race` (the ranking, the
+settlement rule and the payee's check of a spend of the hold output, which
+every paid race of the platform shares; `storerec` keeps its names for
+them) and `mint`, and the TypeScript package for the host module. Two additions belong in bcommon rather than here: `commit`
 over leaves of arbitrary bytes (it takes 32-byte leaves today), which the
 proof tree and the key map both need, and a CHIRP Profile 1 codec (node
 encoding, canonical construction, closure validation), which any

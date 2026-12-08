@@ -3,19 +3,22 @@ package provider
 import (
 	"context"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"github.com/bsv-blockchain/go-sdk/chainhash"
 	"github.com/bsv-blockchain/go-sdk/transaction"
+	"github.com/bsv-blockchain/go-sdk/transaction/chaintracker"
 
-	"github.com/lightwebinc/bcommon/bwallet"
 	"github.com/lightwebinc/bcommon/guard"
 	"github.com/lightwebinc/bcommon/payee"
+	"github.com/lightwebinc/bcommon/race"
 
 	"github.com/lightwebinc/bcommon/acceptance"
 
@@ -61,26 +64,39 @@ func (p *Provider) settle(ctx context.Context, r *http.Request, body []byte, _ *
 	if e == nil || ec.Hold == nil {
 		return bad("this provider holds no entry of that commitment with hold terms")
 	}
-	c, _ := displayHash(ec.C)
-	switch {
-	case rm.Rank < 1 || uint64(rm.Rank) > ec.Hold.K:
-		return bad("the rank is not 1 to the entry's K")
-	case rm.DerivationPrefix != storerec.DerivationPrefix(c):
-		return bad("the derivation prefix is not base64 of the entry's commitment")
-	case rm.DerivationSuffix != storerec.DerivationSuffix(rm.Rank):
-		return bad("the derivation suffix is not base64 of the rank")
-	case !strings.EqualFold(rm.SenderIdentityKey, ec.Writer):
-		return bad("the sender is not the entry's writer")
+	b := bountyOf(&ec)
+	if err := b.CheckFields(rm.Rank, rm.DerivationPrefix, rm.DerivationSuffix, rm.SenderIdentityKey); err != nil {
+		switch {
+		case errors.Is(err, race.ErrRank):
+			return bad("the rank is not 1 to the entry's K")
+		case errors.Is(err, race.ErrPrefix):
+			return bad("the derivation prefix is not base64 of the entry's commitment")
+		case errors.Is(err, race.ErrSuffix):
+			return bad("the derivation suffix is not base64 of the rank")
+		default:
+			return bad("the sender is not the entry's writer")
+		}
 	}
 	beef, err := base64.StdEncoding.Strict().DecodeString(rm.Transaction)
 	if err != nil {
 		return bad("the transaction is not standard base64")
 	}
-	in, err := p.incoming(ctx, beef, rm.OutputIndex, rm.DerivationPrefix, rm.DerivationSuffix, ec.Writer)
+	// The provider's own headers are asked whether the transaction verifies.
+	// When they did not answer, nothing was decided: that is an outage of
+	// this provider, never a refusal of the remittance, and the writer sends
+	// it again.
+	hc := &askedHeaders{}
+	if p.hc != nil {
+		hc.ChainTracker = p.hc
+	}
+	in, err := p.incomingWith(ctx, hc, beef, rm.OutputIndex, rm.DerivationPrefix, rm.DerivationSuffix, ec.Writer)
 	if err != nil {
+		if hc.failed() {
+			return auth104.Error(http.StatusServiceUnavailable, "ERR_BUSY", "this provider's headers did not answer; try again later", "Retry-After", "10")
+		}
 		return bad("the output is not derivable for this key, or the transaction does not verify: " + err.Error())
 	}
-	if !spendsHold(in.Tx, ec.Hold) {
+	if !b.Spends(in.Tx) {
 		return bad("the transaction does not spend the entry's hold output")
 	}
 	sats := in.Tx.Outputs[rm.OutputIndex].Satoshis
@@ -128,13 +144,66 @@ type scanMark struct {
 	every time.Duration
 }
 
-func spendsHold(tx *transaction.Transaction, h *HoldRec) bool {
-	for _, in := range tx.Inputs {
-		if in.SourceTXID != nil && in.SourceTXID.String() == h.Txid && in.SourceTxOutIndex == h.Vout {
-			return true
+// bountyOf is a held entry's hold output as the shared race names it: the
+// output, the entry's commitment, its K and its writer. The caller has
+// checked that the entry carries hold terms.
+func bountyOf(e *EntryRec) race.Bounty {
+	c, _ := displayHash(e.C)
+	return race.Bounty{Txid: e.Hold.Txid, Vout: e.Hold.Vout, C: c, K: int(min(e.Hold.K, race.MaxK)), Payer: e.Writer} //nolint:gosec // held to MaxK
+}
+
+// askedHeaders is the provider's header source, noting whether a question
+// to it failed: a check that fails after its headers did not answer has
+// decided nothing.
+type askedHeaders struct {
+	chaintracker.ChainTracker
+	errs atomic.Int32
+}
+
+func (a *askedHeaders) IsValidRootForHeight(ctx context.Context, root *chainhash.Hash, height uint32) (bool, error) {
+	if a.ChainTracker == nil {
+		a.errs.Add(1)
+		return false, errors.New("no header source")
+	}
+	ok, err := a.ChainTracker.IsValidRootForHeight(ctx, root, height)
+	if err != nil {
+		a.errs.Add(1)
+	}
+	return ok, err
+}
+
+func (a *askedHeaders) CurrentHeight(ctx context.Context) (uint32, error) {
+	if a.ChainTracker == nil {
+		a.errs.Add(1)
+		return 0, errors.New("no header source")
+	}
+	h, err := a.ChainTracker.CurrentHeight(ctx)
+	if err != nil {
+		a.errs.Add(1)
+	}
+	return h, err
+}
+
+func (a *askedHeaders) failed() bool { return a.errs.Load() > 0 }
+
+// takeScanned takes into the ledger the output a scan found paying this
+// provider, and notes the payout; false when it could not be recorded.
+func (p *Provider) takeScanned(e EntryRec, by string, tx *transaction.Transaction, paid *race.Paid) bool {
+	beef, err := tx.AtomicBEEF(false)
+	if err != nil {
+		return false
+	}
+	in := payee.Payment{Txid: by, Beef: base64.StdEncoding.EncodeToString(beef), OutputIndex: paid.Vout, Satoshis: paid.Satoshis,
+		DerivationPrefix: paid.Prefix, DerivationSuffix: paid.Suffix, SenderIdentityKey: e.Writer, Class: "settle", Inputs: spends(tx)}
+	if !p.ledger.has(by) {
+		if _, rep := p.claimPayment(in, "settle"); rep != nil {
+			p.logf("entry %s: settlement %s found and not recorded: %s", short(e.C), short(by), string(rep.Body))
+			return false
 		}
 	}
-	return false
+	p.madeGood(e, by, paid.Satoshis)
+	p.notePayout(e.C, by, paid.Rank, paid.Satoshis, "scan")
+	return true
 }
 
 // payoutOpenLocked: no payout is known for the entry, or the one known was
@@ -209,43 +278,17 @@ func (p *Provider) scanPayouts(ctx context.Context) {
 			continue
 		}
 		tx.MerklePath = mp
-		c, _ := displayHash(e.C)
-		prefix := storerec.DerivationPrefix(c)
+		b := bountyOf(&e)
+		prefix := storerec.DerivationPrefix(b.C)
 		if p.front != nil {
 			p.forward(ctx, e, by, tx, height, prefix)
 			continue
 		}
-		found := false
-		for rank := 1; rank <= int(e.Hold.K) && !found; rank++ {
-			suffix := storerec.DerivationSuffix(rank)
-			want, err := p.signer.DerivedScript(ctx, &bwallet.Derivation{SecurityLevel: int(bwallet.PaymentProtocol.SecurityLevel),
-				Protocol: bwallet.PaymentProtocol.Protocol, KeyID: bwallet.PaymentKeyID(prefix, suffix), CounterpartyHex: e.Writer,
-				OwnerHex: p.signer.IdentityHex()})
-			if err != nil {
-				break
-			}
-			for i, o := range tx.Outputs {
-				if o.LockingScript == nil || !equalScript(*o.LockingScript, *want) {
-					continue
-				}
-				beef, err := tx.AtomicBEEF(false)
-				if err != nil {
-					break
-				}
-				in := payee.Payment{Txid: by, Beef: base64.StdEncoding.EncodeToString(beef), OutputIndex: uint32(i), Satoshis: o.Satoshis,
-					DerivationPrefix: prefix, DerivationSuffix: suffix, SenderIdentityKey: e.Writer, Class: "settle", Inputs: spends(tx)}
-				if !p.ledger.has(by) {
-					if _, rep := p.claimPayment(in, "settle"); rep != nil {
-						p.logf("entry %s: settlement %s found and not recorded: %s", short(e.C), short(by), string(rep.Body))
-						break
-					}
-				}
-				p.madeGood(e, by, o.Satoshis)
-				p.notePayout(e.C, by, rank, o.Satoshis, "scan")
-				found = true
-				break
-			}
+		paid, err := b.Find(ctx, p.signer, tx)
+		if err != nil {
+			continue // the wallet could not say: looked at again
 		}
+		found := paid != nil && p.takeScanned(e, by, tx, paid)
 		if !found {
 			p.mu.Lock()
 			if !p.payoutOpenLocked(e.C) {
@@ -259,8 +302,6 @@ func (p *Provider) scanPayouts(ctx context.Context) {
 		}
 	}
 }
-
-func equalScript(a, b []byte) bool { return hex.EncodeToString(a) == hex.EncodeToString(b) }
 
 // forward passes a spend of a held entry's hold output to the front's
 // Forward, once: the bounty pays the advertiser, whose key the front does

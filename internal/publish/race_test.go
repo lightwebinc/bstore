@@ -233,6 +233,33 @@ func TestSettleByRankOnce(t *testing.T) {
 	if sum != 10_000 {
 		t.Fatalf("payouts sum to %d", sum)
 	}
+	// The shape a payee's scan and remittance rest on: the hold output is
+	// input 0, rank i's output is output i-1, and the fee, which the fee
+	// coin alone pays, is at the policy's price for the signed size.
+	if len(tx.Inputs) != 2 || tx.Inputs[0].SourceTXID.String() != strings.Split(race.Hold, ".")[0] || tx.Inputs[0].SourceTxOutIndex != 0 {
+		t.Fatal("the hold output is not the settlement's first input")
+	}
+	for i, py := range rec.Payees {
+		if py.Vout != uint32(i) {
+			t.Fatalf("rank %d is paid at output %d", py.Rank, py.Vout)
+		}
+	}
+	if len(tx.Outputs) > len(rec.Payees)+1 {
+		t.Fatalf("%d outputs for %d payees", len(tx.Outputs), len(rec.Payees))
+	}
+	need, err := r.p.fees().For(tx.Size())
+	if err != nil {
+		t.Fatal(err)
+	}
+	feeTx, err := r.p.cfg.Chain.TxRaw(r.ctx, tx.Inputs[1].SourceTXID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ftx, _ := transaction.NewTransactionFromBytes(feeTx)
+	paid := 10_000 + ftx.Outputs[tx.Inputs[1].SourceTxOutIndex].Satoshis - tx.TotalOutputSatoshis()
+	if paid < need || paid > 2*need {
+		t.Fatalf("fee %d for %d bytes, policy asks %d", paid, tx.Size(), need)
+	}
 	if by, _ := r.p.cfg.Chain.Spender(r.ctx, strings.Split(race.Hold, ".")[0], 0); by != rec.Txid {
 		t.Fatalf("the hold output is spent by %s", by)
 	}

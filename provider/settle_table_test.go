@@ -5,8 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/lightwebinc/bcommon/headers"
 
 	"github.com/lightwebinc/bstore/internal/testwriter"
 	"github.com/lightwebinc/bstore/storerec"
@@ -83,5 +87,48 @@ func TestSettleRouteAnswers(t *testing.T) {
 		if err != nil || call.Status != 200 {
 			t.Fatalf("the remittance: %v %+v", err, call)
 		}
+	}
+}
+
+// A provider whose own headers do not answer has decided nothing about a
+// remittance: it answers 503 with a Retry-After, never 400, so the writer
+// sends it again (a 400 is final for that payee).
+func TestSettleAnswersItsOwnHeaderOutage(t *testing.T) {
+	r, p, _, put := held(t, nil, 5000, bounty)
+	ctx := context.Background()
+	me := p.signer.Identity.Compressed()
+	s, err := r.writer.Settle(ctx, put, []testwriter.Payee{{Identity: me, Rank: 1, Sats: 5000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Stopped, so nothing else reads the header source while it is swapped.
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "down", http.StatusBadGateway)
+	}))
+	defer dead.Close()
+	p.hc = headers.New(dead.URL)
+	req := httptest.NewRequest(http.MethodPost, "/settle", nil)
+	rep := p.settle(ctx, req, s.Remittances[1], nil)
+	if rep.Status != http.StatusServiceUnavailable || !strings.Contains(string(rep.Body), "ERR_BUSY") {
+		t.Fatalf("a header outage: %d %s", rep.Status, rep.Body)
+	}
+	// A remittance that is refused before the headers are asked is still
+	// a refusal during the outage.
+	var rm map[string]any
+	_ = json.Unmarshal(s.Remittances[1], &rm)
+	rm["derivationSuffix"] = storerec.DerivationSuffix(2)
+	bad, _ := json.Marshal(rm)
+	if rep := p.settle(ctx, req, bad, nil); rep.Status != http.StatusBadRequest {
+		t.Fatalf("a refusal during the outage: %d %s", rep.Status, rep.Body)
+	}
+	// An output that does not pay this provider is a refusal whatever the
+	// headers say: it is decided before they are asked.
+	rm["derivationSuffix"], rm["outputIndex"] = storerec.DerivationSuffix(1), 1
+	bad, _ = json.Marshal(rm)
+	if rep := p.settle(ctx, req, bad, nil); rep.Status != http.StatusBadRequest {
+		t.Fatalf("another output during the outage: %d %s", rep.Status, rep.Body)
 	}
 }

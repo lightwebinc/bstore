@@ -2,12 +2,12 @@ package publish
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
 
 	"github.com/bsv-blockchain/go-sdk/transaction"
 
 	"github.com/lightwebinc/bcommon/guard"
+	"github.com/lightwebinc/bcommon/race"
 )
 
 // A transaction recorded before it is sent may never mine: one of its
@@ -55,26 +55,9 @@ func (p *Publisher) SpentElsewhere(ctx context.Context, tx *transaction.Transact
 }
 
 // SameEffect reports whether b spends exactly a's outpoints, in a's order,
-// and creates exactly a's outputs: a re-encoding of a.
-func SameEffect(a, b *transaction.Transaction) bool {
-	if len(a.Inputs) != len(b.Inputs) || len(a.Outputs) != len(b.Outputs) {
-		return false
-	}
-	for i := range a.Inputs {
-		x, y := a.Inputs[i], b.Inputs[i]
-		if x.SourceTXID == nil || y.SourceTXID == nil || *x.SourceTXID != *y.SourceTXID || x.SourceTxOutIndex != y.SourceTxOutIndex {
-			return false
-		}
-	}
-	for i := range a.Outputs {
-		x, y := a.Outputs[i], b.Outputs[i]
-		if x.Satoshis != y.Satoshis || x.LockingScript == nil || y.LockingScript == nil ||
-			hex.EncodeToString(*x.LockingScript) != hex.EncodeToString(*y.LockingScript) {
-			return false
-		}
-	}
-	return true
-}
+// and creates exactly a's outputs: a re-encoding of a. It is the shared
+// race's test.
+func SameEffect(a, b *transaction.Transaction) bool { return race.SameEffect(a, b) }
 
 // BEEFSubject is the last transaction of a BEEF someone else sent, its
 // shape held to bcommon guard's walk first (at most bound bytes), parsed
