@@ -5,6 +5,14 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+## 0.44.0 - 2026-12-08
+
+### Changed
+
+- A header source may be a BRC-100 wallet: `wallet:URL` asks the wallet's HTTP
+  interface for the headers the wallet itself follows, each held to its proof of
+  work (bcommon v0.44.0, was v0.43.0).
+
 ## 0.43.0 - 2026-12-08
 
 ### Changed

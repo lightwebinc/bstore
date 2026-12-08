@@ -46,7 +46,7 @@ func cmdInit(_ context.Context, g *global, args []string) error {
 	chain := fs.String("chain", "", "the chain view: woc:main, woc:test, asset:URL (your node), or a list (default woc:<network>)")
 	node := fs.String("node", "", "a node's asset API URL: the older spelling of -chain asset:URL")
 	settle := fs.String("settle", "", "the settlement leg: arcade:main, arcade:test, arcade:URL, arc:URL, rpc:URL or tcp:ADDR (default arcade:<network>)")
-	hdr := fs.String("headers", "", "the header source: woc:main, woc:test, bhs:URL, arcade:URL, chaintracks:URL, or a bridge URL (default woc:<network>)")
+	hdr := fs.String("headers", "", "the header source: woc:main, woc:test, bhs:URL, arcade:URL, chaintracks:URL, wallet:URL, or a bridge URL (default woc:<network>)")
 	wocKey := fs.String("woc-key", "", "a WhatsOnChain API key (a busy home needs one, or a node)")
 	wocRate := fs.Float64("woc-rate", 0, "WhatsOnChain requests a second (default 3, the free tier's)")
 	feeRate := fs.String("fee-rate", "", "the miner fee rate, SATS/BYTES (default 100/1000)")
