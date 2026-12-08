@@ -385,7 +385,7 @@ func objResult(res storerec.ObjectResult, err error) string {
 	return "?"
 }
 
-func pageCase(name string, m storerec.Map, p, a string, max int, entries []storerec.PageEntry, leaves []storerec.MapLeaf) map[string]any {
+func pageCase(name string, m storerec.Map, p, a string, limit int, entries []storerec.PageEntry, leaves []storerec.MapLeaf) map[string]any {
 	var ev []map[string]any
 	for _, e := range entries {
 		ev = append(ev, map[string]any{"key": e.Key, "c": h32(e.C), "context": hx(must(e.Ctx.Encode()))})
@@ -393,8 +393,8 @@ func pageCase(name string, m storerec.Map, p, a string, max int, entries []store
 	if ev == nil {
 		ev = []map[string]any{}
 	}
-	err := storerec.CheckPage(uint64(len(m)), m.Root(), p, a, max, entries, leaves)
-	return map[string]any{"name": name, "map": mapView(m), "prefix": p, "after": a, "max": max, "entries": ev,
+	err := storerec.CheckPage(uint64(len(m)), m.Root(), p, a, limit, entries, leaves)
+	return map[string]any{"name": name, "map": mapView(m), "prefix": p, "after": a, "max": limit, "entries": ev,
 		"tokenContext": leavesView(leaves), "label": reason(err), "rule": storerec.Rule(err)}
 }
 

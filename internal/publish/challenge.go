@@ -333,7 +333,7 @@ func (f *segmentFetcher) Range(blob, offset, length uint64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	switch res.StatusCode {
 	case http.StatusPartialContent:
 		return io.ReadAll(io.LimitReader(res.Body, int64(length)+1))
@@ -367,7 +367,7 @@ func (f *segmentFetcher) Blob(blob uint64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("blob: %d", res.StatusCode)
 	}

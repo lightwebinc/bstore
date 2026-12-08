@@ -305,7 +305,7 @@ func (s *Server) createUpload(w http.ResponseWriter, r *http.Request, a *Auth, b
 	return nil
 }
 
-func (s *Server) uploadPart(ctx context.Context, w http.ResponseWriter, r *http.Request, a *Auth, b *bucket, key string) *s3Error {
+func (s *Server) uploadPart(_ context.Context, w http.ResponseWriter, r *http.Request, a *Auth, b *bucket, key string) *s3Error {
 	n, err := strconv.Atoi(r.URL.Query().Get("partNumber"))
 	if err != nil || n < 1 || n > s.cfg.Limits.MaxParts {
 		return invalidArgument(fmt.Sprintf("Part number must be an integer between 1 and %d, inclusive", s.cfg.Limits.MaxParts))
@@ -388,7 +388,7 @@ func (s *Server) uploadPart(ctx context.Context, w http.ResponseWriter, r *http.
 
 // keep records part n, its files written to sink, in place of any part n
 // held before, unless the upload is closing or the part would take it past
-// max bytes; a part refused is removed. The sink's syncs make the files
+// limit bytes; a part refused is removed. The sink's syncs make the files
 // durable, and its state is the content hash's after the part, when the
 // part took the hash on inline.
 //
@@ -396,7 +396,7 @@ func (s *Server) uploadPart(ctx context.Context, w http.ResponseWriter, r *http.
 // syncs, before the lock is taken, and renamed into place under it: parts
 // landing together do not wait on each other's syncs, nor the content
 // hash on theirs.
-func (up *upload) keep(n int, part partRecord, sink partSink, max int64) *s3Error {
+func (up *upload) keep(n int, part partRecord, sink partSink, limit int64) *s3Error {
 	refuse := func(e *s3Error) *s3Error {
 		up.discard(n, part)
 		return e
@@ -410,7 +410,7 @@ func (up *upload) keep(n int, part partRecord, sink partSink, max int64) *s3Erro
 		return err
 	}))
 	if tmp != "" {
-		defer os.Remove(tmp)
+		defer func() { _ = os.Remove(tmp) }()
 	}
 	if err != nil {
 		return refuse(errInternal)
@@ -422,7 +422,7 @@ func (up *upload) keep(n int, part partRecord, sink partSink, max int64) *s3Erro
 	}
 	// Checked again under the lock: parts sent at once cannot together
 	// pass the upload's bound.
-	if up.size(n)+part.Size > max {
+	if up.size(n)+part.Size > limit {
 		up.mu.Unlock()
 		return refuse(errTooLarge)
 	}
@@ -783,7 +783,7 @@ func (p *partsReader) Read(b []byte) (int, error) {
 		}
 		n, err := p.cur.Read(b)
 		if errors.Is(err, io.EOF) {
-			p.cur.Close()
+			_ = p.cur.Close()
 			p.cur = nil
 			if n > 0 {
 				return n, nil
@@ -810,7 +810,7 @@ func writeSyncedTemp(dir string, b []byte) (string, error) {
 		err = cerr
 	}
 	if err != nil {
-		os.Remove(name)
+		_ = os.Remove(name)
 		return "", err
 	}
 	return name, nil
@@ -821,7 +821,7 @@ func syncDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	return d.Sync()
 }
 
@@ -832,11 +832,11 @@ func writeSynced(path string, b []byte) error {
 		return err
 	}
 	if _, err := f.Write(b); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {

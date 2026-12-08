@@ -414,7 +414,7 @@ func newCrashTarget(t *testing.T, after int) *crashTarget {
 				case <-r.Context().Done():
 					return
 				}
-				http.Error(w, "down", 503)
+				http.Error(w, "down", http.StatusServiceUnavailable)
 				return
 			}
 			c.mu.Lock()

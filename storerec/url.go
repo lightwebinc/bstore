@@ -309,10 +309,10 @@ func ipv6OK(s string) bool {
 				}
 				for at(p) != -1 && isDigit(byte(at(p))) {
 					n := at(p) - '0'
-					switch {
-					case v == -1:
+					switch v {
+					case -1:
 						v = n
-					case v == 0:
+					case 0:
 						return false
 					default:
 						v = v*10 + n

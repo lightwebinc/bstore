@@ -42,15 +42,15 @@ func (s *Staged) Release() {
 // (storerec.Parallel); 0 is chirp.DefaultWorkers.
 var StageWorkers = 0
 
-// Stage reads content from r to its end, at most max bytes, building the
+// Stage reads content from r to its end, at most limit bytes, building the
 // closure and the proof root as it streams: each 4 MiB blob is hashed and
 // goes to the store as soon as it is complete, on one of several cores
 // (storerec.Parallel), while the content hash runs on another, so memory
 // holds a few blobs whatever the content's size (spec section 16.2). An
-// error from r, or content over max (ErrTooLarge), leaves nothing to
+// error from r, or content over limit (ErrTooLarge), leaves nothing to
 // publish.
-func (st *Store) Stage(ctx context.Context, r io.Reader, max uint64) (*Staged, error) {
-	return st.StageTee(ctx, r, max, nil)
+func (st *Store) Stage(ctx context.Context, r io.Reader, limit uint64) (*Staged, error) {
+	return st.StageTee(ctx, r, limit, nil)
 }
 
 // A Tee is given each buffer StageTee reads, in content order, and calls
@@ -65,9 +65,9 @@ const stageBufs = 4
 // StageTee is Stage with every buffer read also given to tee, before the
 // closure takes it: the digests a request checks run over the same bytes,
 // read once and copied by nothing but the chunker.
-func (st *Store) StageTee(ctx context.Context, r io.Reader, max uint64, tee Tee) (*Staged, error) {
-	if max > storerec.MaxSize {
-		max = storerec.MaxSize
+func (st *Store) StageTee(ctx context.Context, r io.Reader, limit uint64, tee Tee) (*Staged, error) {
+	if limit > storerec.MaxSize {
+		limit = storerec.MaxSize
 	}
 	var mu sync.Mutex
 	blobs := map[int]string{}
@@ -120,8 +120,8 @@ func (st *Store) StageTee(ctx context.Context, r io.Reader, max uint64, tee Tee)
 		k, err := r.Read(buf)
 		if k > 0 {
 			n += uint64(k)
-			if n > max {
-				return nil, fmt.Errorf("%w: more than %d bytes", ErrTooLarge, max)
+			if n > limit {
+				return nil, fmt.Errorf("%w: more than %d bytes", ErrTooLarge, limit)
 			}
 			if tee != nil {
 				tee(buf[:k], func() { free <- buf })
@@ -199,8 +199,10 @@ type StoreClosure struct {
 	Staged   bool
 }
 
+// Objects are the hashes of the objects the manifest names.
 func (c StoreClosure) Objects() [][32]byte { return objectsOf(c.Manifest) }
 
+// Object reads one object of the closure from the store.
 func (c StoreClosure) Object(_ context.Context, h [32]byte) ([]byte, error) {
 	if c.Staged {
 		return c.Store.readStaged(h)

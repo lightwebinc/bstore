@@ -174,11 +174,11 @@ const MaxListed = 1000
 // name, in key order after the key given, as ListObjectsV2 with no prefix
 // and no delimiter answers them: proven complete against the bucket's
 // latest token and merged with the gateway's own pending entries, at most
-// max (1 to MaxListed; anything else is MaxListed). more says a page
+// limit (1 to MaxListed; anything else is MaxListed). more says a page
 // follows, after the last key of this one. The error is ErrNoBucket for a
 // bucket the configuration does not name, ErrShed for a listing refused
 // for now (a bound, or the hosts did not prove a page).
-func (s *Server) ListObjects(ctx context.Context, name, after string, max int) (objs []ListedObject, more bool, err error) {
+func (s *Server) ListObjects(ctx context.Context, name, after string, limit int) (objs []ListedObject, more bool, err error) {
 	b := s.bucket(name)
 	if b == nil {
 		s.metrics.request("ListObjectsV2", errNoSuchBucket.Status)
@@ -188,8 +188,8 @@ func (s *Server) ListObjects(ctx context.Context, name, after string, max int) (
 		s.metrics.request("ListObjectsV2", http.StatusBadRequest)
 		return nil, false, errors.New("gateway: after is not a valid key")
 	}
-	if max < 1 || max > MaxListed {
-		max = MaxListed
+	if limit < 1 || limit > MaxListed {
+		limit = MaxListed
 	}
 	done, e := acquire(s.lookups)
 	if e != nil {
@@ -197,7 +197,7 @@ func (s *Server) ListObjects(ctx context.Context, name, after string, max int) (
 		return nil, false, callError(e, nil)
 	}
 	defer done()
-	objs, more, e = listPage(s.newLister(ctx, b, "", after), max)
+	objs, more, e = listPage(s.newLister(ctx, b, "", after), limit)
 	if e != nil {
 		s.metrics.request("ListObjectsV2", e.Status)
 		return nil, false, callError(e, nil)
@@ -207,8 +207,8 @@ func (s *Server) ListObjects(ctx context.Context, name, after string, max int) (
 }
 
 // listPage walks one page of a lister with no delimiter.
-func listPage(l *lister, max int) ([]ListedObject, bool, *s3Error) {
-	got, e := l.walk("", max)
+func listPage(l *lister, limit int) ([]ListedObject, bool, *s3Error) {
+	got, e := l.walk("", limit)
 	if e != nil {
 		return nil, false, e
 	}

@@ -59,8 +59,8 @@ func proofRootOfRule(size uint64) ([32]byte, [32]byte) {
 		}
 		segmentBytes(s, seg)
 		l := storerec.SegmentLen(s, size)
-		w.Write(seg[:l])
-		blob.Write(seg[:l])
+		_, _ = w.Write(seg[:l])
+		_, _ = blob.Write(seg[:l])
 	}
 	if blob != nil {
 		roots = append(roots, blob.Root())
@@ -274,7 +274,7 @@ func responseVectors() ([]map[string]any, error) {
 		return ruleFetcher{rangeFault: rf, faultBlob: fb, blobFault: bf}
 	}
 	flipSib := func(k int) func(q *storerec.Request, reqRaw []byte, b *storerec.Body) []byte {
-		return func(q *storerec.Request, reqRaw []byte, b *storerec.Body) []byte {
+		return func(_ *storerec.Request, _ []byte, b *storerec.Body) []byte {
 			b.Samples[k].Siblings[0][0] ^= 1
 			return nil
 		}

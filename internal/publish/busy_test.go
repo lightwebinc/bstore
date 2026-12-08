@@ -10,7 +10,7 @@ import (
 // 503 that the SDK reports as a failed authentication; the tap keeps the
 // status so the call is answered as busy, with its Retry-After.
 func TestPaymentTapKeepsTheStatusOfABusyAnswer(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Retry-After", "3")
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
@@ -21,7 +21,7 @@ func TestPaymentTapKeepsTheStatusOfABusyAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res.Body.Close()
+	_ = res.Body.Close()
 	if tap.status != http.StatusTooManyRequests || tap.retryAfter != "3" {
 		t.Fatalf("tap kept %d %q", tap.status, tap.retryAfter)
 	}

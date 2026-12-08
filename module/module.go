@@ -353,7 +353,7 @@ func (m *Mounted) Start(ctx context.Context) error {
 		<-ctx.Done()
 		return nil
 	}
-	return m.Front.Front.Listen(ctx, m.Front.Addr)
+	return m.Front.Listen(ctx, m.Front.Addr)
 }
 
 // New is the factory a host calls: the configuration from getenv, checked

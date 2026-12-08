@@ -94,13 +94,13 @@ func (n *Native) PutHashed(hash [32]byte, data []byte) error {
 		return err
 	}
 	tmp := f.Name()
-	defer os.Remove(tmp)
+	defer func() { _ = os.Remove(tmp) }()
 	if _, err := f.Write(data); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
@@ -127,7 +127,7 @@ func (n *Native) Get(hash [32]byte, offset, length uint64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	st, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -137,7 +137,7 @@ func (n *Native) Get(hash [32]byte, offset, length uint64) ([]byte, error) {
 		return nil, ErrRange
 	}
 	buf := make([]byte, length)
-	if _, err := f.ReadAt(buf, int64(offset)); err != nil && !(errors.Is(err, io.EOF) && length == 0) {
+	if _, err := f.ReadAt(buf, int64(offset)); err != nil && (!errors.Is(err, io.EOF) || length != 0) {
 		return nil, err
 	}
 	return buf, nil
@@ -173,7 +173,7 @@ func (n *Native) Delete(hash [32]byte) error {
 
 // Walk calls f for every object file the store holds, with its size.
 func (n *Native) Walk(f func(hash [32]byte, size int64)) error {
-	return filepath.WalkDir(filepath.Join(n.dir, "objects"), func(p string, d fs.DirEntry, err error) error {
+	return filepath.WalkDir(filepath.Join(n.dir, "objects"), func(_ string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -263,7 +263,7 @@ func syncDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	return d.Sync()
 }
 

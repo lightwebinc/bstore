@@ -124,7 +124,7 @@ func TestPutAnswersFromTheOutbox(t *testing.T) {
 	}
 	tg := newOrderTarget(t)
 	d := &Delivery{Hosts: []string{tg.srv.URL}, Providers: []string{tg.srv.URL}}
-	p := open(t, ctx, filepath.Join(dir, "id"), cs, store, d)
+	p := open(ctx, t, filepath.Join(dir, "id"), cs, store, d)
 	w := p.Wallet()
 	if _, _, err := bwallet.FundFromCoinbase(ctx, w.Signer(), w.Pool, &nodeapi.RPC{URL: cs.URL + "/rpc", ID: "t"}, &nodeapi.Asset{Base: cs.URL}, 104, 0); err != nil {
 		t.Fatal(err)
@@ -220,7 +220,7 @@ func TestPutAnswersFromTheOutbox(t *testing.T) {
 	}
 	p.Close()
 	tg.down.Store(false)
-	p2 := open(t, ctx, filepath.Join(dir, "id"), cs, store, d)
+	p2 := open(ctx, t, filepath.Join(dir, "id"), cs, store, d)
 	defer p2.Close()
 	if n := p2.Outbox().Pending(); n != 5 {
 		t.Fatalf("%d owed after the restart, want 5", n)
@@ -325,7 +325,7 @@ func newStagedRig(t *testing.T) *stagedRig {
 	tg := newOrderTarget(t)
 	close(tg.stall)
 	d := &Delivery{Hosts: []string{tg.srv.URL}, Providers: []string{tg.srv.URL}}
-	p := open(t, ctx, filepath.Join(dir, "id"), cs, store, d)
+	p := open(ctx, t, filepath.Join(dir, "id"), cs, store, d)
 	w := p.Wallet()
 	if _, _, err := bwallet.FundFromCoinbase(ctx, w.Signer(), w.Pool, &nodeapi.RPC{URL: cs.URL + "/rpc", ID: "t"}, &nodeapi.Asset{Base: cs.URL}, 104, 0); err != nil {
 		t.Fatal(err)
@@ -372,7 +372,7 @@ func (r *stagedRig) commit(t *testing.T, key string) (*pieceBatch, *Receipt) {
 func (r *stagedRig) reopen(t *testing.T) {
 	t.Helper()
 	r.p.Close()
-	r.p = open(t, r.ctx, filepath.Join(r.dir, "id"), r.cs, r.store, r.d)
+	r.p = open(r.ctx, t, filepath.Join(r.dir, "id"), r.cs, r.store, r.d)
 }
 
 // After a restart, the pieces a put committed and did not mint yet are

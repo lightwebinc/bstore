@@ -72,6 +72,7 @@ var (
 	DefaultResponses  = Budget{Rate: 5, Burst: 20}
 )
 
+// The defaults of a server's limits.
 const (
 	DefaultMaxSessions   = 10000
 	DefaultSessionTTL    = 10 * time.Minute

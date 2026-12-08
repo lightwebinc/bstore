@@ -20,14 +20,6 @@ type s3Error struct {
 
 func (e *s3Error) Error() string { return e.Code + ": " + e.Message }
 
-func errorf(status int, code, format string, args ...any) *s3Error {
-	msg := format
-	if len(args) > 0 {
-		msg = sprintf(format, args...)
-	}
-	return &s3Error{Code: code, Message: msg, Status: status}
-}
-
 var (
 	errNoSuchKey    = &s3Error{"NoSuchKey", "The specified key does not exist.", http.StatusNotFound}
 	errNoSuchBucket = &s3Error{"NoSuchBucket", "The specified bucket does not exist.", http.StatusNotFound}

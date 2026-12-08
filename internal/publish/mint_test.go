@@ -228,20 +228,24 @@ func TestKeptTreeHashCached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fresh.TxID() == fresh.TxID() {
+	fa, fb := fresh.TxID(), fresh.TxID()
+	if fa == fb {
 		t.Fatal("the check is empty: a transaction just parsed answers TxID from a cache")
 	}
-	if r.first.TxID() == r.first.TxID() {
+	ra, rb := r.first.TxID(), r.first.TxID()
+	if ra == rb {
 		t.Log("the tree as the spend that minted it was handed it answers TxID from a cache: the library caches it now")
 	}
-	if r.tree.TxID() != r.tree.TxID() || *r.tree.TxID() != *fresh.TxID() {
+	ta, tb := r.tree.TxID(), r.tree.TxID()
+	if ta != tb || *r.tree.TxID() != *fresh.TxID() {
 		t.Fatal("the piece tree spent, loaded through Kept, answers TxID by serializing its outputs")
 	}
 	tx, err := r.p.loadKept(r.tree.TxID().String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tx.TxID() != tx.TxID() || *tx.TxID() != *fresh.TxID() {
+	ka, kb := tx.TxID(), tx.TxID()
+	if ka != kb || *tx.TxID() != *fresh.TxID() {
 		t.Fatal("a kept tree loaded answers TxID by serializing its outputs")
 	}
 }
@@ -281,8 +285,9 @@ func TestPieceBEEFMatchesSDK(t *testing.T) {
 		if at != len(got)-tx.Size() || got[at-1] != byte(transaction.RawTx) || !bytes.Equal(got[at:], tx.Bytes()) {
 			t.Fatalf("piece of %d: the carrier is not at %d of %d", n, at, len(got))
 		}
-		if *tx.TxID() != wantID || tx.TxID() != tx.TxID() {
-			t.Fatalf("piece of %d: txid %s, want %s, cached %v", n, tx.TxID(), wantID, tx.TxID() == tx.TxID())
+		ca, cb := tx.TxID(), tx.TxID()
+		if *tx.TxID() != wantID || ca != cb {
+			t.Fatalf("piece of %d: txid %s, want %s, cached %v", n, tx.TxID(), wantID, ca == cb)
 		}
 		if _, err := storerec.CheckPieceCarrier(r.ctx, got, testBucket, nil); err != nil {
 			t.Fatalf("piece of %d: a provider refuses the carrier: %v", n, err)

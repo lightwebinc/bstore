@@ -527,7 +527,7 @@ func (p *Provider) Start(ctx context.Context) error {
 		cert, err := tls.LoadX509KeyPair(p.cfg.TLSCert, p.cfg.TLSKey)
 		if err != nil {
 			cancel()
-			ln.Close()
+			_ = ln.Close()
 			return err
 		}
 		p.server.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
@@ -537,7 +537,7 @@ func (p *Provider) Start(ctx context.Context) error {
 		mln, err := net.Listen("tcp", p.cfg.MetricsListen)
 		if err != nil {
 			cancel()
-			ln.Close()
+			_ = ln.Close()
 			return err
 		}
 		mux := http.NewServeMux()
@@ -563,7 +563,7 @@ func (p *Provider) Start(ctx context.Context) error {
 		fln, err := net.Listen("tcp", p.cfg.FeedListen)
 		if err != nil {
 			cancel()
-			ln.Close()
+			_ = ln.Close()
 			return err
 		}
 		mux := http.NewServeMux()

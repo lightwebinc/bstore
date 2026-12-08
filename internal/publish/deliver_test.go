@@ -41,13 +41,13 @@ func TestEntryReachesUploadProviders(t *testing.T) {
 // backpressure. A 503 with no Retry-After is a failure, as before.
 func TestSubmitRidesOutBusyTarget(t *testing.T) {
 	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if calls.Add(1) <= 2 {
 			w.Header().Set("Retry-After", "0")
 			http.Error(w, `{"error":"the publish queue is full; retry"}`, http.StatusServiceUnavailable)
 			return
 		}
-		w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer srv.Close()
 	d := &Delivery{}
@@ -63,13 +63,13 @@ func TestSubmitRidesOutBusyTarget(t *testing.T) {
 // piece waits and is delivered, as on a busy facade.
 func TestSubmitRidesOutRateLimit(t *testing.T) {
 	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if calls.Add(1) <= 2 {
 			w.Header().Set("Retry-After", "0")
 			http.Error(w, `{"code":"ERR_RATE_LIMITED","description":"too many submissions in flight from this address"}`, http.StatusTooManyRequests)
 			return
 		}
-		w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer srv.Close()
 	d := &Delivery{}
@@ -83,7 +83,7 @@ func TestSubmitRidesOutRateLimit(t *testing.T) {
 
 func TestSubmitFailsWithoutRetryAfter(t *testing.T) {
 	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
 		http.Error(w, "down", http.StatusServiceUnavailable)
 	}))
@@ -103,7 +103,7 @@ func TestSubmitFailsWithoutRetryAfter(t *testing.T) {
 // BEEF of the next piece). Under -race, a write to beef after return races
 // the transport's read when it does not wait.
 func TestSubmitOnceReturnsWithTheBodyReleased(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Retry-After", "0")
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))

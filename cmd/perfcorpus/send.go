@@ -149,7 +149,7 @@ func post(ctx context.Context, c *http.Client, url string, body []byte) (int, st
 	if err != nil {
 		return 0, "", err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
 	return res.StatusCode, strings.TrimSpace(string(b)), nil
 }
@@ -317,7 +317,7 @@ func getBytes(ctx context.Context, c *http.Client, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	b, err := io.ReadAll(res.Body)
 	if err != nil {
 		return nil, err

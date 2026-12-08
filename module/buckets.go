@@ -213,8 +213,10 @@ type BucketChange struct {
 // kept are the ones running, the added buckets' are new.
 func (c *BucketChange) Module() bmodule.Module { return c.module }
 
-// Added and Removed are the buckets the change adds and drops.
-func (c *BucketChange) Added() []string   { return c.added }
+// Added are the buckets the change adds.
+func (c *BucketChange) Added() []string { return c.added }
+
+// Removed are the buckets the change drops.
 func (c *BucketChange) Removed() []string { return c.removed }
 
 // Topics are the records topics of the added buckets: the topics whose

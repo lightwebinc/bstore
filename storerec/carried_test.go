@@ -33,7 +33,7 @@ func TestParallelLeaves(t *testing.T) {
 		}
 		var mu sync.Mutex
 		got := map[int][]byte{}
-		p := NewParallelLeaves(3, func(i int, h [32]byte, blob, leaves []byte) error {
+		p := NewParallelLeaves(3, func(i int, _ [32]byte, blob, leaves []byte) error {
 			wantLeaves, sub := LeavesOf(blob)
 			if !bytes.Equal(leaves, wantLeaves) || len(leaves) != LeavesLen(len(blob)) {
 				t.Errorf("size %d blob %d: leaves differ from LeavesOf", size, i)

@@ -39,6 +39,7 @@ var (
 // TxKind is what an admitted transaction is to the topic.
 type TxKind string
 
+// The kinds of transaction a topic admits.
 const (
 	TxEntry   TxKind = "entry"
 	TxOutcome TxKind = "outcome"

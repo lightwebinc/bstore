@@ -592,7 +592,7 @@ func TestAnchorHostileUnanchored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.host.unanchored = func(writer, after string, honest []fakeEntry) []lookup.Output {
+	r.host.unanchored = func(_, after string, honest []fakeEntry) []lookup.Output {
 		if after != "" {
 			return nil
 		}
@@ -612,7 +612,7 @@ func TestAnchorHostileUnanchored(t *testing.T) {
 	}
 	// The garbage stopped that page: the honest entry behind it waits for
 	// an answer that verifies. With the host honest again, it applies.
-	r.host.unanchored = func(writer, after string, honest []fakeEntry) []lookup.Output {
+	r.host.unanchored = func(_, after string, honest []fakeEntry) []lookup.Output {
 		out := []lookup.Output{}
 		if after == "" {
 			// Ascending by txid, as the class answers.

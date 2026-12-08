@@ -59,18 +59,18 @@ type keyedEntry struct {
 	el *list.Element
 }
 
-// NewKeyed is a keyed budget of at most max keys.
-func NewKeyed(c Budget, max int, now func() time.Time) (*Keyed, error) {
+// NewKeyed is a keyed budget of at most limit keys.
+func NewKeyed(c Budget, limit int, now func() time.Time) (*Keyed, error) {
 	if err := c.check("keyed budget"); err != nil {
 		return nil, err
 	}
-	if max < 1 {
+	if limit < 1 {
 		return nil, fmt.Errorf("auth104: a keyed budget keeps at least one key")
 	}
 	if now == nil {
 		now = time.Now
 	}
-	return &Keyed{c: c, max: max, now: now, order: list.New(), byKey: map[string]*keyedEntry{}}, nil
+	return &Keyed{c: c, max: limit, now: now, order: list.New(), byKey: map[string]*keyedEntry{}}, nil
 }
 
 // Take takes one token from key's bucket, or says how many seconds until

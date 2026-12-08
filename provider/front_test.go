@@ -118,7 +118,7 @@ func (f *fakeBridge) Get(h [32]byte, off, n uint64) ([]byte, error) {
 		return nil, backend.ErrRange
 	}
 	out := append([]byte(nil), data[off:off+n]...)
-	if f.rangeWrong && !(off == 0 && n == uint64(len(data))) {
+	if f.rangeWrong && (off != 0 || n != uint64(len(data))) {
 		for i := range out {
 			out[i] ^= 0x5a
 		}
@@ -351,7 +351,7 @@ func TestFrontHandsAnswersByReferenceAndForwards(t *testing.T) {
 		defer p.mu.Unlock()
 		return !p.st.Holdings[hex.EncodeToString(root[:])].Damaged
 	})
-	q, raw = request(fb.key(), 5)
+	_, raw = request(fb.key(), 5)
 	if call, err = r.writer.Challenge(ctx, front, raw, put.C, 1000); err != nil || call.Status != 200 {
 		t.Fatalf("challenge after the incumbent serves again: %v %+v", err, call)
 	}

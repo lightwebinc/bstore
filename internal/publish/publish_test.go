@@ -59,7 +59,7 @@ func (tg *target) count(topic string) int {
 	return len(tg.got[topic])
 }
 
-func open(t *testing.T, ctx context.Context, dir string, cs *httptest.Server, store *Store, d *Delivery) *Publisher {
+func open(ctx context.Context, t *testing.T, dir string, cs *httptest.Server, store *Store, d *Delivery) *Publisher {
 	t.Helper()
 	p, err := Open(ctx, Config{Dir: dir, Chain: nodeChain(cs.URL), Tip: nodeTip(cs.URL), Settler: &bpub.RPCSettler{RPC: &nodeapi.RPC{URL: cs.URL + "/rpc", ID: "t"}},
 		Fees: mint.DefaultFees, PieceTree: 8, EntryTree: 4, HoldAhead: 4, Store: store, Delivery: d, Logf: t.Logf})
@@ -84,7 +84,7 @@ func TestPutDeliversAndRetries(t *testing.T) {
 	}
 	host, prov := newTarget(t), newTarget(t)
 	d := &Delivery{Hosts: []string{host.srv.URL}, Providers: []string{prov.srv.URL}}
-	p := open(t, ctx, filepath.Join(dir, "id"), cs, store, d)
+	p := open(ctx, t, filepath.Join(dir, "id"), cs, store, d)
 	w := p.Wallet()
 	if _, _, err := bwallet.FundFromCoinbase(ctx, w.Signer(), w.Pool, &nodeapi.RPC{URL: cs.URL + "/rpc", ID: "t"}, &nodeapi.Asset{Base: cs.URL}, 104, 0); err != nil {
 		t.Fatal(err)
@@ -155,7 +155,7 @@ func TestPutDeliversAndRetries(t *testing.T) {
 	host.down.Store(false)
 	// Reopen, as after a restart: the outbox and the trees are kept.
 	p.Close()
-	p2 := open(t, ctx, filepath.Join(dir, "id"), cs, store, d)
+	p2 := open(ctx, t, filepath.Join(dir, "id"), cs, store, d)
 	time.Sleep(10 * time.Millisecond)
 	p2.Outbox().now = func() time.Time { return time.Now().Add(time.Hour) }
 	p2.Outbox().Retry(ctx)

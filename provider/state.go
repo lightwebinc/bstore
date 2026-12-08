@@ -365,11 +365,11 @@ func writeFileAtomic(p string, raw []byte) error {
 		return err
 	}
 	if _, err := f.Write(raw); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
@@ -382,7 +382,7 @@ func writeFileAtomic(p string, raw []byte) error {
 	if err != nil {
 		return err
 	}
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	return d.Sync()
 }
 

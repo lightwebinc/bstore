@@ -85,9 +85,9 @@ func TestListMergesPendingEntries(t *testing.T) {
 
 func TestListPaginatesAndFoldsPrefixes(t *testing.T) {
 	keys := map[string]uint64{"p/x/1": 1, "p/x/2": 1, "p/x/3": 1, "p/x/4": 1, "p/y": 1, "p/z/1": 1, "p/z/2": 1, "p/zz": 1, "q": 1}
-	walk := func(cursor, delim string, max int) *listing {
+	walk := func(cursor, delim string, limit int) *listing {
 		l := &lister{list: pages(keys, "p/"), prefix: "p/", cursor: cursor, next: cursor}
-		got, e := l.walk(delim, max)
+		got, e := l.walk(delim, limit)
 		if e != nil {
 			t.Fatal(e)
 		}

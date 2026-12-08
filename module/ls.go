@@ -49,9 +49,9 @@ const (
 	// ChoiceTTL is how long the latest tokens found against the headers
 	// are reused.
 	ChoiceTTL = time.Minute
-	// SettleMs is how long a drop waits for the engine to record the
+	// SettleWait is how long a drop waits for the engine to record the
 	// admission it drops.
-	SettleMs = time.Minute
+	SettleWait = time.Minute
 )
 
 const (
@@ -908,7 +908,7 @@ func (s *Service) queueDrop(b, txid string, vout uint32) {
 // output of them, so the same object offered again is decided afresh. A
 // drop decided while the engine admits the object waits until the engine
 // has recorded the admission (it records it after the lookup services are
-// told), for at most SettleMs. A store that cannot delete keeps what was
+// told), for at most SettleWait. A store that cannot delete keeps what was
 // dropped, unanswered; a store that cannot evict leaves a dropped object a
 // duplicate when it is offered again. Each is said once in the log.
 //
@@ -1003,7 +1003,7 @@ func (s *Service) flushKeys(ctx context.Context, keys []string, giveWay bool) in
 			delete(s.drops, k)
 			continue
 		}
-		if canAsk && time.Since(d.since) < SettleMs {
+		if canAsk && time.Since(d.since) < SettleWait {
 			applied, err := ap.DoesAppliedTransactionExist(ctx, h, d.topic)
 			if err != nil {
 				s.host.Log("ls_bstore could not drop an output", map[string]any{"txid": d.txid, "err": err.Error()})

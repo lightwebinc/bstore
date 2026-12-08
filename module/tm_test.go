@@ -129,12 +129,12 @@ func TestSuppression(t *testing.T) {
 		if naive.calls != calls {
 			t.Fatalf("%s: the genuine object reached the manager", p[0])
 		}
-		real := setup(t, setupOpts{chain: newTestChain(900000, h)})
-		equalU32(t, real.submit(beefOf(t, worse), ""), nil, p[0])
-		if real.storage.isApplied(genuine.Txid, topic) {
+		whole := setup(t, setupOpts{chain: newTestChain(900000, h)})
+		equalU32(t, whole.submit(beefOf(t, worse), ""), nil, p[0])
+		if whole.storage.isApplied(genuine.Txid, topic) {
 			t.Fatalf("%s: a refusal was recorded", p[0])
 		}
-		equalU32(t, real.submit(beefOf(t, genuine), ""), genuine.Admits.OutputsToAdmit, p[0]+": the genuine object is admitted")
+		equalU32(t, whole.submit(beefOf(t, genuine), ""), genuine.Admits.OutputsToAdmit, p[0]+": the genuine object is admitted")
 	}
 }
 

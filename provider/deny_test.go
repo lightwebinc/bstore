@@ -208,7 +208,7 @@ func (r *denyRig) get(url string) int {
 		r.t.Fatal(err)
 	}
 	b, _ := io.ReadAll(res.Body)
-	res.Body.Close()
+	_ = res.Body.Close()
 	if res.StatusCode == http.StatusUnavailableForLegalReasons && !strings.Contains(string(b), "refused") {
 		r.t.Fatalf("a refusal that does not say so: %q", b)
 	}

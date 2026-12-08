@@ -162,7 +162,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name := bucket + "/" + key
 	fail := func(code int, s3code string) {
 		w.WriteHeader(code)
-		fmt.Fprintf(w, `<Error><Code>%s</Code><Message>%s</Message></Error>`, s3code, s3code)
+		_, _ = fmt.Fprintf(w, `<Error><Code>%s</Code><Message>%s</Message></Error>`, s3code, s3code)
 	}
 	switch {
 	case r.Method == "PUT" && q.Has("partNumber"):
@@ -198,7 +198,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.uploads++
 		id := fmt.Sprintf("up-%d", f.uploads)
 		f.mu.Unlock()
-		fmt.Fprintf(w, `<InitiateMultipartUploadResult><Bucket>%s</Bucket><Key>%s</Key><UploadId>%s</UploadId></InitiateMultipartUploadResult>`, bucket, key, id)
+		_, _ = fmt.Fprintf(w, `<InitiateMultipartUploadResult><Bucket>%s</Bucket><Key>%s</Key><UploadId>%s</UploadId></InitiateMultipartUploadResult>`, bucket, key, id)
 	case r.Method == "POST" && q.Has("uploadId"):
 		var req struct {
 			Parts []struct {
@@ -231,7 +231,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		tag := fmt.Sprintf(`"%s-%d"`, hex.EncodeToString(s[:]), len(req.Parts))
 		w.Header().Set("x-amz-checksum-crc32c", crc32cb64(whole))
 		w.Header().Set("x-amz-checksum-type", "FULL_OBJECT")
-		fmt.Fprintf(w, `<CompleteMultipartUploadResult><Bucket>%s</Bucket><Key>%s</Key><ETag>%s</ETag><ChecksumCRC32C>%s</ChecksumCRC32C><ChecksumType>FULL_OBJECT</ChecksumType></CompleteMultipartUploadResult>`,
+		_, _ = fmt.Fprintf(w, `<CompleteMultipartUploadResult><Bucket>%s</Bucket><Key>%s</Key><ETag>%s</ETag><ChecksumCRC32C>%s</ChecksumCRC32C><ChecksumType>FULL_OBJECT</ChecksumType></CompleteMultipartUploadResult>`,
 			bucket, key, html(tag), crc32cb64(whole))
 	case (r.Method == "GET" || r.Method == "HEAD") && key != "":
 		f.mu.Lock()

@@ -48,6 +48,10 @@ func main() {
 
 type usageError struct{ error }
 
+// usageText is the usage screen as the error a bad command line returns:
+// it is printed whole, as written.
+func usageText(text string) usageError { return usageError{errors.New(text)} }
+
 // version is stamped by the build; "dev" otherwise.
 var version = "dev"
 
@@ -81,7 +85,7 @@ terms, the limits and the metrics.`
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return usageError{errors.New(usage)}
+		return usageText(usage)
 	}
 	switch args[0] {
 	case "-h", "-help", "--help", "help":

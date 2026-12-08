@@ -94,7 +94,7 @@ func TestUsageErrors(t *testing.T) {
 // terminal filtered: no escape sequence, no control character, no
 // bidirectional override survives.
 func TestTerminalInjection(t *testing.T) {
-	evil := "photos/\x1b]0;owned\x07\x1b[2J‮key\r"
+	evil := "photos/\x1b]0;owned\x07\x1b[2J\u202ekey\r"
 	_, errOut, _ := runCLI(t, t.TempDir(), evil)
 	var out, errb bytes.Buffer
 	g := &global{stdout: &out, stderr: &errb}
@@ -104,7 +104,7 @@ func TestTerminalInjection(t *testing.T) {
 		t.Fatal("classify")
 	}
 	for name, s := range map[string]string{"unknown command": errOut, "out": out.String(), "say": errb.String()} {
-		if strings.ContainsAny(s, "\x1b\x07\r‮") {
+		if strings.ContainsAny(s, "\x1b\x07\r\u202e") {
 			t.Errorf("%s reached the terminal unfiltered: %q", name, s)
 		}
 	}

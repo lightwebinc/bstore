@@ -22,7 +22,7 @@ func TestStageLinkedMatchesStage(t *testing.T) {
 	dirs := []string{t.TempDir()}
 	if fi, err := os.Stat("/dev/shm"); err == nil && fi.IsDir() {
 		if d, err := os.MkdirTemp("/dev/shm", "bstore-linked-"); err == nil {
-			t.Cleanup(func() { os.RemoveAll(d) })
+			t.Cleanup(func() { _ = os.RemoveAll(d) })
 			dirs = append(dirs, d)
 		}
 	}

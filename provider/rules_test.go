@@ -329,7 +329,7 @@ func TestDroppedBlob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res.Body.Close()
+	_ = res.Body.Close()
 	if res.StatusCode != 404 {
 		t.Fatalf("a damaged root served: %d", res.StatusCode)
 	}
@@ -396,7 +396,7 @@ func TestByReferenceAndRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := io.ReadAll(res.Body)
-	res.Body.Close()
+	_ = res.Body.Close()
 	if res.StatusCode != 206 || len(b) != 10 || !bytes.Equal(b, put.Object.Content[2*storerec.BlobSize+4990:]) {
 		t.Fatalf("range: %d %d", res.StatusCode, len(b))
 	}
@@ -412,7 +412,7 @@ func TestByReferenceAndRange(t *testing.T) {
 			t.Fatal(err)
 		}
 		body, _ := io.ReadAll(res.Body)
-		res.Body.Close()
+		_ = res.Body.Close()
 		if res.StatusCode == 200 || bytes.Contains(body, []byte("identity")) {
 			t.Fatalf("%s: %d", path, res.StatusCode)
 		}
@@ -424,7 +424,7 @@ func TestByReferenceAndRange(t *testing.T) {
 	}
 	var terms map[string]any
 	_ = json.NewDecoder(res.Body).Decode(&terms)
-	res.Body.Close()
+	_ = res.Body.Close()
 	if terms["service"] != "bstore" || terms["challenge"].(map[string]any)["freeC"].(float64) != 30 {
 		t.Fatalf("terms %v", terms)
 	}
@@ -518,7 +518,7 @@ func TestUploadSessions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer res.Body.Close()
+		defer func() { _ = res.Body.Close() }()
 		b, _ := io.ReadAll(res.Body)
 		return res.StatusCode, b
 	}
@@ -528,7 +528,7 @@ func TestUploadSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res.Body.Close()
+	_ = res.Body.Close()
 	if res.StatusCode != 401 {
 		t.Fatalf("unauthenticated session: %d", res.StatusCode)
 	}
@@ -722,7 +722,7 @@ func TestQuotaAndEviction(t *testing.T) {
 	if err := p.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	defer p.Close()
+	defer func() { _ = p.Close() }()
 	base := "https://" + p.Addr()
 	// Two 4 MiB pieces of a closure with no entry: the second is over the
 	// unclaimed share.
@@ -958,7 +958,7 @@ func TestDamagedRootRecoversOnANewEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res.Body.Close()
+	_ = res.Body.Close()
 	if res.StatusCode != 200 {
 		t.Fatalf("the recovered root served: %d", res.StatusCode)
 	}

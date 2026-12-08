@@ -45,7 +45,7 @@ func TestMultipartThroughput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(work)
+	defer func() { _ = os.RemoveAll(work) }()
 	content := make([]byte, size)
 	rng := rand.NewChaCha8([32]byte{1})
 	_, _ = rng.Read(content)
@@ -144,7 +144,7 @@ func legacyPart(t *testing.T, up *upload, n int, src io.Reader, bh *bodyHashes) 
 		return
 	}
 	tmp := f.Name()
-	defer os.Remove(tmp)
+	defer func() { _ = os.Remove(tmp) }()
 	_, err = io.Copy(f, src)
 	if err == nil {
 		err = f.Sync()

@@ -154,13 +154,13 @@ var rawCBOR = []struct {
 
 // recordSteps are the shared record steps every record refuses in this
 // order: too-large, cbor, key-type, magic.
-func recordSteps(kind string, valid cbor.Map, max int, magic []byte, lastKey uint64) []refusalCase {
+func recordSteps(kind string, valid cbor.Map, limit int, magic []byte, lastKey uint64) []refusalCase {
 	var out []refusalCase
 	add := func(name string, b []byte, label string) {
 		out = append(out, refusalCase{Kind: kind, Name: name, Hex: hx(b), Label: label})
 	}
-	add("one byte over the bound, whatever it is", make([]byte, max+1), "too-large")
-	add("one byte over the bound, a record otherwise valid", padTo(valid, lastKey+20, max+1), "too-large")
+	add("one byte over the bound, whatever it is", make([]byte, limit+1), "too-large")
+	add("one byte over the bound, a record otherwise valid", padTo(valid, lastKey+20, limit+1), "too-large")
 	for _, c := range rawCBOR {
 		add(c.name, c.b, "cbor")
 	}
@@ -187,16 +187,12 @@ func genRefusal(files map[string][]byte) error {
 	cases = append(cases, frontRefusals()...)
 	cases = append(cases, outcomeRefusals()...)
 	cases = append(cases, requestRefusals()...)
-	var ok []refusalCase
 	for i, c := range cases {
 		_, _, err := decodeKind(c.Kind, expand(c))
 		got := reason(err)
 		rule := storerec.Rule(err)
 		if got != c.Label {
 			return fmt.Errorf("refusal %s %q: got %s (%v), want %s", c.Kind, c.Name, got, err, c.Label)
-		}
-		if c.Label == "ok" {
-			ok = append(ok, c)
 		}
 		cases[i].Rule = rule
 		compact(&cases[i])

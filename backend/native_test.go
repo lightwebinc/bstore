@@ -147,7 +147,7 @@ func BenchmarkNativePut(b *testing.B) {
 				if dir, err = os.MkdirTemp(dir, "nativeput-"); err != nil {
 					b.Fatal(err)
 				}
-				defer os.RemoveAll(dir)
+				defer func() { _ = os.RemoveAll(dir) }()
 			}
 			n, err := OpenNative(dir, "http://example.invalid")
 			if err != nil {

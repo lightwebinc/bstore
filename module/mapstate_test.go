@@ -265,19 +265,19 @@ func TestAnswersAgainstTheCodec(t *testing.T) {
 			if r.next() >= 0.5 {
 				a = r.key()
 			}
-			max := 1 + int(r.next()*6)
-			e1, p1 := km.ProvePage(p, a, max, held)
-			e2, p2 := st.provePage(p, a, max, held)
+			limit := 1 + int(r.next()*6)
+			e1, p1 := km.ProvePage(p, a, limit, held)
+			e2, p2 := st.provePage(p, a, limit, held)
 			if encLeaves(t, p2) != encLeaves(t, p1) || len(e1) != len(e2) {
-				t.Fatalf("page %q %q %d differs", p, a, max)
+				t.Fatalf("page %q %q %d differs", p, a, limit)
 			}
 			for i := range e1 {
 				if e1[i].Key != e2[i].Key || e1[i].C != e2[i].C || encCtx(t, &e1[i].Ctx) != encCtx(t, &e2[i].Ctx) {
-					t.Fatalf("page %q %q %d entry %d differs", p, a, max, i)
+					t.Fatalf("page %q %q %d entry %d differs", p, a, limit, i)
 				}
 			}
-			if err := storerec.CheckPage(uint64(len(km)), km.Root(), p, a, max, e2, p2); err != nil {
-				t.Fatalf("page %q %q %d: %v", p, a, max, err)
+			if err := storerec.CheckPage(uint64(len(km)), km.Root(), p, a, limit, e2, p2); err != nil {
+				t.Fatalf("page %q %q %d: %v", p, a, limit, err)
 			}
 		}
 	}

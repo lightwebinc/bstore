@@ -41,13 +41,13 @@ func TestLocalProviderGetsTheGatewaysAccount(t *testing.T) {
 	var got []LocalPiece
 	answer := error(nil)
 	d := &Delivery{Facade: facade.srv.URL, Hosts: []string{host.srv.URL}}
-	d.Local = func(ctx context.Context, lp LocalPiece) error {
+	d.Local = func(_ context.Context, lp LocalPiece) error {
 		mu.Lock()
 		defer mu.Unlock()
 		got = append(got, lp)
 		return answer
 	}
-	p := open(t, ctx, filepath.Join(dir, "id"), cs, store, d)
+	p := open(ctx, t, filepath.Join(dir, "id"), cs, store, d)
 	w := p.Wallet()
 	if _, _, err := bwallet.FundFromCoinbase(ctx, w.Signer(), w.Pool, &nodeapi.RPC{URL: cs.URL + "/rpc", ID: "t"}, &nodeapi.Asset{Base: cs.URL}, 104, 0); err != nil {
 		t.Fatal(err)

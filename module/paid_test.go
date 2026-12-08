@@ -224,7 +224,7 @@ func post(t *testing.T, url string, body []byte) (int, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(res.Body)
 	return res.StatusCode, b
 }
@@ -285,7 +285,7 @@ func TestTermsAndFreeQuestions(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _ := io.ReadAll(res.Body)
-	res.Body.Close()
+	_ = res.Body.Close()
 	p, _ := termsroute.ParsePrices(allPrices, Classes, "BSTORE_PRICES")
 	want, _ := json.Marshal(termsroute.TermsDocument(storerec.LookupService, Classes, p))
 	if res.StatusCode != 200 || !bytes.Equal(bytes.TrimSpace(body), want) {
@@ -352,7 +352,7 @@ func TestEachPricedClassPaid(t *testing.T) {
 			t.Fatalf("%s: %v", c.class, err)
 		}
 		body, _ := io.ReadAll(res.Body)
-		res.Body.Close()
+		_ = res.Body.Close()
 		if res.StatusCode != 200 || res.Header.Get("x-bsv-payment-satoshis-paid") != c.price {
 			t.Fatalf("%s: %d %s %v", c.class, res.StatusCode, body, res.Header)
 		}

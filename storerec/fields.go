@@ -13,8 +13,8 @@ import (
 // of the right type that breaks its rule.
 type fields struct{ f *record.Fields }
 
-func readRecord(b []byte, max int, last uint64, magic []byte) (fields, error) {
-	f, err := record.Decode(b, max, last, magic)
+func readRecord(b []byte, limit int, last uint64, magic []byte) (fields, error) {
+	f, err := record.Decode(b, limit, last, magic)
 	if err != nil {
 		return fields{}, err
 	}
@@ -134,11 +134,11 @@ func (r fields) created(k uint64) (uint64, error) {
 }
 
 // encodeRecord writes the defined pairs and the preserved ones, held to max.
-func encodeRecord(m cbor.Map, extra cbor.Map, last uint64, max int) ([]byte, error) {
+func encodeRecord(m cbor.Map, extra cbor.Map, last uint64, limit int) ([]byte, error) {
 	if err := record.CheckExtra(extra, last, len(m)); err != nil {
 		return nil, err
 	}
-	return record.Encode(m, extra, max)
+	return record.Encode(m, extra, limit)
 }
 
 func b(x [32]byte) []byte { return append([]byte(nil), x[:]...) }

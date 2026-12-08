@@ -243,7 +243,7 @@ func (d *Delivery) submitOnce(ctx context.Context, t Target, beef []byte) (time.
 	if err != nil {
 		return 0, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	if res.StatusCode != http.StatusOK {
 		err := fmt.Errorf("%s on %s: %d %s", t.Base, t.Topic, res.StatusCode, strings.TrimSpace(string(body)))
@@ -909,8 +909,8 @@ func (o *Outbox) newBatch() (*outBatch, error) {
 		return nil, err
 	}
 	if err := commits.syncDir(o.dir); err != nil {
-		f.Close()
-		os.Remove(path)
+		_ = f.Close()
+		_ = os.Remove(path)
 		return nil, err
 	}
 	o.mu.Lock()

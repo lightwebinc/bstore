@@ -74,14 +74,14 @@ func cmdPut(ctx context.Context, g *global, args []string) error {
 	if err != nil {
 		return usage("%v", err)
 	}
-	var r io.Reader = g.stdin
+	r := g.stdin
 	name := ""
 	if src != "-" {
 		f, err := os.Open(src)
 		if err != nil {
 			return usage("%v", err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		r, name = f, src
 	}
 	sum := md5.New()
@@ -282,7 +282,7 @@ func cmdGet(ctx context.Context, g *global, args []string) error {
 	if err != nil {
 		return err
 	}
-	var w io.Writer = g.stdout
+	w := g.stdout
 	var tmp *os.File
 	if out != "-" {
 		if tmp, err = os.CreateTemp(filepath.Dir(out), ".bstore-get-*"); err != nil {
@@ -290,8 +290,8 @@ func cmdGet(ctx context.Context, g *global, args []string) error {
 		}
 		defer func() {
 			if tmp != nil {
-				tmp.Close()
-				os.Remove(tmp.Name())
+				_ = tmp.Close()
+				_ = os.Remove(tmp.Name())
 			}
 		}()
 		w = tmp

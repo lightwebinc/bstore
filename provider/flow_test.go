@@ -200,7 +200,7 @@ func TestProviderFlow(t *testing.T) {
 
 func readAll(t *testing.T, res *http.Response) []byte {
 	t.Helper()
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	b, err := io.ReadAll(res.Body)
 	if err != nil {
 		t.Fatal(err)

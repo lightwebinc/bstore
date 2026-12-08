@@ -629,11 +629,11 @@ func readPage(t *testing.T, outs []answered, p, a string, exported bool) page {
 		res.keys = append(res.keys, e.Key)
 		res.txids = append(res.txids, o.txid)
 	}
-	max := storerec.PageList
+	limit := storerec.PageList
 	if exported {
-		max = storerec.PageExport
+		limit = storerec.PageExport
 	}
-	if err := storerec.CheckPage(tok.Count, tok.MapRoot, p, a, max, entries, leaves); err != nil {
+	if err := storerec.CheckPage(tok.Count, tok.MapRoot, p, a, limit, entries, leaves); err != nil {
 		t.Fatalf("page %q after %q: %v", p, a, err)
 	}
 	for _, l := range leaves {
@@ -672,7 +672,7 @@ func equalStrings(t *testing.T, got, want []string, what string) {
 
 func equalU32(t *testing.T, got, want []uint32, what string) {
 	t.Helper()
-	if fmt.Sprint(got) != fmt.Sprint(want) && !(len(got) == 0 && len(want) == 0) {
+	if fmt.Sprint(got) != fmt.Sprint(want) && (len(got) != 0 || len(want) != 0) {
 		t.Fatalf("%s: got %v, want %v", what, got, want)
 	}
 }

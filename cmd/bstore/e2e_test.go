@@ -633,7 +633,7 @@ func (p *proc) start(e *rig, health string) {
 		if err != nil {
 			return false
 		}
-		res.Body.Close()
+		_ = res.Body.Close()
 		return res.StatusCode == 200
 	})
 	e.t.Cleanup(func() { _ = cmd.Process.Kill() })
@@ -738,7 +738,7 @@ func (e *rig) corrupting() *corruptServer {
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t := c.target.Load()
 		if t == nil {
-			http.Error(w, "no target", 502)
+			http.Error(w, "no target", http.StatusBadGateway)
 			return
 		}
 		rp := httputil.NewSingleHostReverseProxy(t)
@@ -748,7 +748,7 @@ func (e *rig) corrupting() *corruptServer {
 				return nil
 			}
 			b, err := io.ReadAll(res.Body)
-			res.Body.Close()
+			_ = res.Body.Close()
 			if err != nil {
 				return err
 			}
@@ -848,7 +848,7 @@ func (e *rig) startHostAt(refhost, node string, buckets, served []string, port i
 		if err != nil {
 			return false
 		}
-		res.Body.Close()
+		_ = res.Body.Close()
 		return res.StatusCode == 200
 	})
 	return base
@@ -886,7 +886,7 @@ func freePort(t *testing.T) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	return ln.Addr().(*net.TCPAddr).Port
 }
 

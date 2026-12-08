@@ -71,8 +71,8 @@ func BenchmarkSmallPutDisk(b *testing.B) {
 				if err != nil {
 					return err
 				}
-				defer os.Remove(bp)
-				defer f.Close()
+				defer func() { _ = os.Remove(bp) }()
+				defer func() { _ = f.Close() }()
 				if err := c.syncDir(filepath.Join(dir, "outbox")); err != nil {
 					return err
 				}

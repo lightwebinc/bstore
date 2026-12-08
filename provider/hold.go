@@ -510,14 +510,14 @@ func (p *Provider) writeProofFiles(rootHex string, c *chirp.Closure) ([32]byte, 
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return [32]byte{}, 0, err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = os.RemoveAll(tmp) }()
 	files := map[string]*os.File{}
 	for _, n := range []string{"leaves", "blobroots", "blobs", "objects", "sorted"} {
 		f, err := os.Create(filepath.Join(tmp, n))
 		if err != nil {
 			return [32]byte{}, 0, err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		files[n] = f
 	}
 	var roots [][32]byte
@@ -601,7 +601,7 @@ func (p *Provider) inClosure(rootHex string, obj [32]byte) bool {
 	if err != nil {
 		return false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	st, err := f.Stat()
 	if err != nil {
 		return false
@@ -645,7 +645,7 @@ func (p *Provider) readAt32(rootHex, name string, i, n uint64) ([][32]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	buf := make([]byte, 32*n)
 	if _, err := f.ReadAt(buf, int64(32*i)); err != nil && !errors.Is(err, io.EOF) {
 		return nil, err

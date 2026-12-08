@@ -346,7 +346,7 @@ func (w *Writer) Submit(ctx context.Context, base, topic string, beef []byte) (m
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("submit to %s on %s: %d %s", base, topic, res.StatusCode, b)
@@ -390,7 +390,7 @@ func (w *Writer) Ads(ctx context.Context, host string, root [32]byte) ([]Ad, err
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var ans struct {
 		Outputs []struct {
 			Beef        []byte `json:"beef"`
@@ -478,7 +478,7 @@ func (w *Writer) Post(ctx context.Context, url string, body []byte, maxPay uint6
 		pu.Settle()
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, storerec.MaxSignedResponse+1))
 	c := &Call{Status: res.StatusCode, Body: b}
 	c.Payment = pu.Settle()
@@ -537,7 +537,7 @@ func (f *Fetcher) Range(blob, offset, length uint64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusPartialContent && res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("range: %d", res.StatusCode)
 	}
@@ -558,7 +558,7 @@ func (f *Fetcher) Blob(blob uint64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("blob: %d", res.StatusCode)
 	}

@@ -482,7 +482,7 @@ func validName(n string) bool {
 	}
 	for i := 0; i < len(n); i++ {
 		ch := n[i]
-		if !(ch >= 'a' && ch <= 'z') && !(ch >= '0' && ch <= '9') && ch != '-' && ch != '_' {
+		if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') && ch != '-' && ch != '_' {
 			return false
 		}
 	}

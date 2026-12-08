@@ -239,7 +239,7 @@ func (l *stateLog) open(gen uint64) error {
 	}
 	st, err := f.Stat()
 	if err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	l.f, l.gen, l.size = f, gen, st.Size()
@@ -359,7 +359,7 @@ func (st *State) replayLog(path string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), maxLogRow)
 	n := 0

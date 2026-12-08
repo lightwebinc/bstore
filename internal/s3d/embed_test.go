@@ -100,11 +100,11 @@ func TestAnswerCloseOnceAndErrorMapping(t *testing.T) {
 	a := &ObjectAnswer{s: s, release: func() { <-s.reads }}
 	done := make(chan struct{})
 	for range 2 {
-		go func() { a.Close(); done <- struct{}{} }()
+		go func() { _ = a.Close(); done <- struct{}{} }()
 	}
 	<-done
 	<-done
-	a.Close()
+	_ = a.Close()
 	if len(s.reads) != 0 {
 		t.Fatal("the slot did not come back")
 	}

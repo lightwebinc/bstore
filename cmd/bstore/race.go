@@ -484,11 +484,11 @@ func appendOutcome(home string, l outcomeLog) error {
 		return err
 	}
 	if _, err := f.Write(append(raw, '\n')); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	return f.Close()

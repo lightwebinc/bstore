@@ -150,9 +150,9 @@ func (s *Service) Answer(ctx context.Context, c *Classified, paid bool) ([]Formu
 		}
 		return out, nil
 	case "list", "export":
-		id, prefix, max := m["id"], m["prefix"], storerec.PageList
+		id, prefix, limit := m["id"], m["prefix"], storerec.PageList
 		if c.Q.Class == "export" {
-			id, prefix, max = m["export"], "", storerec.PageExport
+			id, prefix, limit = m["export"], "", storerec.PageExport
 		}
 		v := chainOf(m["owner"], id)
 		if v == nil {
@@ -162,7 +162,7 @@ func (s *Service) Answer(ctx context.Context, c *Classified, paid bool) ([]Formu
 		if t == nil {
 			return out, nil
 		}
-		entries, leaves := ms.provePage(prefix, m["after"], max, func(c [32]byte) bool { return s.heldEntry(b, c) })
+		entries, leaves := ms.provePage(prefix, m["after"], limit, func(c [32]byte) bool { return s.heldEntry(b, c) })
 		tc, err := storerec.EncodeTokenContext(leaves)
 		if err != nil {
 			return nil, err
@@ -253,9 +253,9 @@ func (s *Service) Answer(ctx context.Context, c *Classified, paid bool) ([]Formu
 		}
 		return out, nil
 	case "ads", "ad":
-		key, cap, after := b+"|"+m["root"], PageLimit, m["after"]
+		key, bound, after := b+"|"+m["root"], PageLimit, m["after"]
 		if c.Q.Class == "ad" {
-			key, cap, after = b+"|"+m["root"]+"|"+m["advertiser"], PerSmall, ""
+			key, bound, after = b+"|"+m["root"]+"|"+m["advertiser"], PerSmall, ""
 		}
 		list := s.adsLive[key]
 		if list == nil {
@@ -280,9 +280,9 @@ func (s *Service) Answer(ctx context.Context, c *Classified, paid bool) ([]Formu
 			}
 			// ad has no cursor and no next page: it answers the first eight, a
 			// transaction split or not.
-			if len(out)+len(group) > cap {
+			if len(out)+len(group) > bound {
 				if c.Q.Class == "ad" {
-					out = append(out, group[:cap-len(out)]...)
+					out = append(out, group[:bound-len(out)]...)
 				}
 				break
 			}

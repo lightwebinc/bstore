@@ -34,37 +34,37 @@ func Doctor(ctx context.Context, cfg *Config, ca string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "identity     %s\n", wl.Signer().IdentityHex())
-	fmt.Fprintf(w, "fund address %s\n", addr)
-	fmt.Fprintf(w, "pool         %d output(s), %d satoshis\n", wl.Pool.Count(), wl.Pool.Balance())
-	fmt.Fprintf(w, "backend      %s\n", cfg.Backend)
+	_, _ = fmt.Fprintf(w, "identity     %s\n", wl.Signer().IdentityHex())
+	_, _ = fmt.Fprintf(w, "fund address %s\n", addr)
+	_, _ = fmt.Fprintf(w, "pool         %d output(s), %d satoshis\n", wl.Pool.Count(), wl.Pool.Balance())
+	_, _ = fmt.Fprintf(w, "backend      %s\n", cfg.Backend)
 	n, b := storeSize(filepath.Join(cfg.Data, "store", "objects"))
 	roots := 0
 	if ents, err := os.ReadDir(filepath.Join(cfg.Data, "roots")); err == nil {
 		roots = len(ents)
 	}
-	fmt.Fprintf(w, "store        %d object(s), %d bytes; %d root(s) with segment hashes; quota %d\n", n, b, roots, cfg.QuotaBytes)
+	_, _ = fmt.Fprintf(w, "store        %d object(s), %d bytes; %d root(s) with segment hashes; quota %d\n", n, b, roots, cfg.QuotaBytes)
 	v, err := chaincfg.Open(cfg.Spec())
 	if err != nil {
 		return err
 	}
 	for _, l := range v.Report(ctx) {
-		fmt.Fprintf(w, "%-12s %s\n", l.Label, l.Text)
+		_, _ = fmt.Fprintf(w, "%-12s %s\n", l.Label, l.Text)
 	}
 	plain := &http.Client{Timeout: 10 * time.Second}
 	for _, h := range cfg.Hosts {
-		fmt.Fprintf(w, "host         %s: %s\n", h, Reach(ctx, plain, strings.TrimRight(h, "/")+"/healthz", strings.TrimRight(h, "/")+"/"))
+		_, _ = fmt.Fprintf(w, "host         %s: %s\n", h, Reach(ctx, plain, strings.TrimRight(h, "/")+"/healthz", strings.TrimRight(h, "/")+"/"))
 	}
 	if cfg.Facade != "" {
-		fmt.Fprintf(w, "facade       %s: %s\n", cfg.Facade, Reach(ctx, plain, strings.TrimRight(cfg.Facade, "/")+"/"))
+		_, _ = fmt.Fprintf(w, "facade       %s: %s\n", cfg.Facade, Reach(ctx, plain, strings.TrimRight(cfg.Facade, "/")+"/"))
 	}
 	own, err := clientWithCA(ca)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "front        %s: %s\n", cfg.FrontURL(), Reach(ctx, own, cfg.FrontURL()+"/terms"))
+	_, _ = fmt.Fprintf(w, "front        %s: %s\n", cfg.FrontURL(), Reach(ctx, own, cfg.FrontURL()+"/terms"))
 	for _, b := range cfg.Buckets {
-		fmt.Fprintf(w, "bucket       %s\n", b.Bucket)
+		_, _ = fmt.Fprintf(w, "bucket       %s\n", b.Bucket)
 	}
 	return nil
 }
@@ -87,7 +87,7 @@ func Reach(ctx context.Context, hc *http.Client, urls ...string) string {
 			last = firstLine(err.Error())
 			continue
 		}
-		res.Body.Close()
+		_ = res.Body.Close()
 		if res.StatusCode < 500 {
 			return fmt.Sprintf("answers (%d)", res.StatusCode)
 		}

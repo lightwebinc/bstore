@@ -41,8 +41,8 @@ var (
 	cacheObject = 1 << 20
 )
 
-func newBlobCache(max int) *blobCache {
-	return &blobCache{m: map[[32]byte]*cached{}, max: max}
+func newBlobCache(limit int) *blobCache {
+	return &blobCache{m: map[[32]byte]*cached{}, max: limit}
 }
 
 func (c *blobCache) get(h [32]byte) []byte {
@@ -68,7 +68,10 @@ func (c *blobCache) add(h [32]byte, b []byte) {
 	if c.m[h] != nil {
 		return
 	}
-	for c.held+cost > c.max && c.evictLocked() {
+	for c.held+cost > c.max {
+		if !c.evictLocked() {
+			break
+		}
 	}
 	c.m[h] = &cached{b: b, cost: cost}
 	c.ring = append(c.ring, h)
