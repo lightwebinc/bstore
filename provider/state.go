@@ -245,7 +245,10 @@ type Payout struct {
 	Settlement string `json:"settlement"`
 	Rank       int    `json:"rank"`
 	Satoshis   uint64 `json:"satoshis"`
-	// Via is "remittance" or "scan".
+	// Via is "remittance", "scan" or "forwarded", or why the entry is
+	// closed with nothing taken: "spent, nothing to this provider", or
+	// viaNotTaken (Rank and Satoshis are then what the spend names and
+	// this provider did not take).
 	Via string `json:"via"`
 	At  int64  `json:"at"`
 }

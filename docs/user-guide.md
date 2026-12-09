@@ -271,6 +271,12 @@ shows `remitted`), and a later `settle` collects its proof. A larger
 settlement is remitted once mined. `settle` resumes a settlement in flight
 and never builds a second.
 
+A payee that could not take its remittance now (`429`, a `5xx`, or no
+answer) stays owed. `settle` and the gateway send it again no sooner than
+the payee asked, and otherwise after a pause that doubles from 10 seconds
+to at most 10 minutes; a `settle` run inside that pause sends that payee
+nothing and still lists it as owed.
+
 A payee that passed through a bridge is told by the bridge, so its
 remittance is listed as forwarded and is not owed. Any payee whose output
 the chain view shows spent has its share. `bstore due` lists what is owed

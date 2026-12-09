@@ -972,8 +972,21 @@ mutual authentication over BRC-104:
 | --- | --- | --- | --- |
 | `<front>/challenge` | POST | JSON `{"request": <base64 of the request encoding>, "entry": <txid, optional>}` | `200` with the signed response (`application/cbor`); `402` with BRC-105's headers when priced; `422` with `{"error": <label>}` for a request it refuses (`request`, `seed`, `unknown-root`); a refusal of a request that came with a payment the front did not take carries `"notTaken"`, section 10.4 |
 | `<front>/renew` | POST | JSON `{"root": <64 hex>, "until": <Unix seconds>}` | `402` first; once paid, `200` with `{"advertisement": <BEEF base64>}` |
-| `<front>/settle` | POST | JSON BRC-29 remittance (below) | `200` once accepted; `400` if the output is not derivable for this key; `503` with `Retry-After` when the provider could not check it now (its own headers or node did not answer), which refuses nothing: the writer sends it again (clarification C33) |
+| `<front>/settle` | POST | JSON BRC-29 remittance (below) | `200` once accepted; `400` if the output is not derivable for this key; `503` with `Retry-After` when the provider could not check it now (its own headers or node did not answer, or its headers have not reached the settlement's block), which refuses nothing: the writer sends it again (clarification C33) |
 | `<front>/terms` | GET | | JSON, informative (below) |
+
+A writer reads a `settle` answer by its status. `200` and `202` end the
+remittance. `400` is the payee's refusal, final for that payee. `429` and
+every `5xx` decide nothing: the payee stays owed and the writer sends the
+remittance again, no sooner than the answer's `Retry-After` and otherwise
+after a pause that doubles from 10 seconds to at most 10 minutes. A
+provider set up with no header source can check no remittance and answers
+`500`; it is paid by remittance only once it has one, and until then finds
+its output by its own scan of the hold output's spend (section 9.5). A
+provider's answer is as good as its header source: a source that answers
+"not found" for a height at or below the tip it reports (a store with a
+gap, or one that starts above the block) makes an honest proof at that
+height a `400`.
 
 The `settle` body is `{"entry": <txid>, "rank": <1 to 16>, "transaction":
 <Atomic BEEF base64>, "outputIndex": <n>, "derivationPrefix": <base64>,
