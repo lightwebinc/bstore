@@ -5,6 +5,14 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+## 0.47.0 - 2026-12-09
+
+### Changed
+
+- bcommon v0.50.0 (from v0.48.0). `race.Settle` pays nobody for a K below
+  1, and a spend with a repeated input or paying more than it takes in is
+  refused where it is built.
+
 ### Fixed
 
 - A provider's payout scan closed an entry as "spent, nothing to this
