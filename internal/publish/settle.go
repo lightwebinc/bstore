@@ -566,7 +566,8 @@ func (p *Publisher) remit(ctx context.Context, r *Race, tx *transaction.Transact
 			continue
 		}
 		// Not taken a moment ago: still owed, and not asked again yet.
-		if now := p.cfg.Now(); py.After > now.Unix() {
+		// A pause longer than the longest one is a clock set back: due now.
+		if now := p.cfg.Now().Unix(); py.After > now && py.After-now <= int64(remitWaitMost/time.Second) {
 			if fwd == "" {
 				left++
 			}
@@ -584,7 +585,9 @@ func (p *Publisher) remit(ctx context.Context, r *Race, tx *transaction.Transact
 			retryAfter = call.retryAfter
 		}
 		if !py.Done() {
-			py.later(p.cfg.Now(), retryAfter)
+			if ctx.Err() == nil { // a send cut off by a shutdown is no attempt
+				py.later(p.cfg.Now(), retryAfter)
+			}
 			if fwd != "" {
 				py.Last = ForwardedNote(fwd)
 			} else {

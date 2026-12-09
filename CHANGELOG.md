@@ -11,9 +11,9 @@ until 1.0, a minor release may change the configuration.
   provider" when the spend did pay the provider and the payment could not
   be recorded at that moment (the ledger write failed, or an earlier
   payment claimed the same coin). It now looks again. A payment it can
-  never record (one it signed a not-taken note for, or a transaction it
-  cannot carry) closes the entry as `spent, paying an output this provider
-  cannot take`, logged once; before, the second of these was silent.
+  never record (one it signed a not-taken note for) closes the entry as `spent, paying
+  an output this provider cannot take`, logged once. A transaction it
+  cannot carry is looked at again, and now logged; before, it was silent.
 - A provider whose headers had not reached a settlement's block answered a
   remittance `400`, which a writer takes as final. It answers `503` with
   `Retry-After`, as it does when its headers do not answer, and the writer

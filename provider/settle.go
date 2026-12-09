@@ -254,7 +254,9 @@ func (p *Provider) takeScanned(e EntryRec, by string, tx *transaction.Transactio
 	}
 	beef, err := tx.AtomicBEEF(false)
 	if err != nil {
-		never("its transaction cannot be carried: " + err.Error())
+		// The proof came from the node a moment ago and may be another one
+		// later: looked at again, not closed.
+		p.logf("entry %s: settlement %s cannot be carried, looked at again: %v", short(e.C), short(by), err)
 		return
 	}
 	in := payee.Payment{Txid: by, Beef: base64.StdEncoding.EncodeToString(beef), OutputIndex: paid.Vout, Satoshis: paid.Satoshis,
@@ -280,7 +282,7 @@ func (p *Provider) takeScanned(e EntryRec, by string, tx *transaction.Transactio
 // broadcast, which another transaction's spend of the hold output beat).
 func (p *Provider) payoutOpenLocked(c string) bool {
 	po := p.st.Payouts[c]
-	return po == nil || (po.Via != "spent, nothing to this provider" && po.Via != viaNotTaken && p.st.IsUnsettleable(po.Settlement))
+	return po == nil || (po.Via != "spent, nothing to this provider" && p.st.IsUnsettleable(po.Settlement))
 }
 
 func (p *Provider) notePayout(c, txid string, rank int, sats uint64, via string) {

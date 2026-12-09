@@ -371,9 +371,9 @@ not do, stated so that nobody finds it by accident.
     reports (a gap, or a store that starts above the block) makes an
     honest proof at that height a final `400`; the provider's scan still
     finds the output. A provider's scan closes an entry it can never
-    record (a payment it signed a not-taken note for, or a transaction it
-    cannot carry) as `spent, paying an output this provider cannot take`,
-    logged once.
+    record (a payment it signed a not-taken note for) as `spent, paying an output this provider cannot take`,
+    logged once; the entry opens again if that settlement turns out
+    never to be on the chain.
 
 See [spec.md](spec.md) section 20 for what the contract itself does not do.
 
