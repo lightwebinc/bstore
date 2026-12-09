@@ -643,7 +643,8 @@ func (p *proc) stop() {
 	if p.cmd != nil && p.cmd.Process != nil {
 		_ = p.cmd.Process.Signal(syscall.SIGTERM)
 		select {
-		case <-p.done:
+		case err := <-p.done:
+			_ = err // the exit status after SIGTERM is "terminated": nothing to check
 		case <-time.After(30 * time.Second):
 			_ = p.cmd.Process.Kill()
 		}
