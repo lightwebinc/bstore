@@ -8,9 +8,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lightwebinc/bcommon/headers"
+	"github.com/lightwebinc/bcommon/payee"
 
 	"github.com/lightwebinc/bstore/internal/testwriter"
 	"github.com/lightwebinc/bstore/storerec"
@@ -149,10 +152,14 @@ func TestSettleTellsHeadersBehindFromAWrongRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := s.Tx.MerklePath.BlockHeight
+	var tips atomic.Int32
 	source := func(tip uint32, root string) *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 			switch {
+			case q.URL.Path == "/v1/tip" && tip == 0:
+				http.Error(w, "down", http.StatusBadGateway)
 			case q.URL.Path == "/v1/tip":
+				tips.Add(1)
 				_ = json.NewEncoder(w).Encode(map[string]any{"height": tip, "hash": strings.Repeat("00", 32), "known": true})
 			case strings.HasPrefix(q.URL.Path, "/v1/root/") && root != "":
 				_ = json.NewEncoder(w).Encode(map[string]any{"height": at, "merkleRoot": root, "known": true})
@@ -163,17 +170,41 @@ func TestSettleTellsHeadersBehindFromAWrongRoot(t *testing.T) {
 	}
 	req := httptest.NewRequest(http.MethodPost, "/settle", nil)
 
-	behind := source(at-1, "")
-	defer behind.Close()
-	p.hc = headers.New(behind.URL)
-	rep := p.settle(ctx, req, s.Remittances[1], nil)
-	if rep.Status != http.StatusServiceUnavailable || !strings.Contains(string(rep.Body), "ERR_BUSY") || !strings.Contains(string(rep.Body), "not reached") {
-		t.Fatalf("headers behind the block: %d %s", rep.Status, rep.Body)
+	// Each case is another source: the tip the last one gave is let go.
+	use := func(srv *httptest.Server) {
+		t.Cleanup(srv.Close)
+		p.hc = headers.New(srv.URL)
+		p.tipMu.Lock()
+		p.tipAt = time.Time{}
+		p.tipMu.Unlock()
 	}
 
-	wrong := source(at+5, strings.Repeat("11", 32))
-	defer wrong.Close()
-	p.hc = headers.New(wrong.URL)
+	use(source(at-1, ""))
+	rep := p.settle(ctx, req, s.Remittances[1], nil)
+	if rep.Status != http.StatusServiceUnavailable || !strings.Contains(string(rep.Body), "ERR_BUSY") || !strings.Contains(string(rep.Body), "headers have not reached the block yet") {
+		t.Fatalf("headers behind the block: %d %s", rep.Status, rep.Body)
+	}
+	// The same remittance again a moment later asks the source for its
+	// tip no second time.
+	if rep := p.settle(ctx, req, s.Remittances[1], nil); rep.Status != http.StatusServiceUnavailable || tips.Load() != 1 {
+		t.Fatalf("sent again at once: %d, %d tip read(s)", rep.Status, tips.Load())
+	}
+
+	// The root does not verify and the tip cannot be read: nothing decided.
+	use(source(0, strings.Repeat("11", 32)))
+	rep = p.settle(ctx, req, s.Remittances[1], nil)
+	if rep.Status != http.StatusServiceUnavailable || !strings.Contains(string(rep.Body), "headers did not answer") {
+		t.Fatalf("a tip that cannot be read: %d %s", rep.Status, rep.Body)
+	}
+
+	// The tip is the block itself: the height is held, and another root
+	// there is an answer.
+	use(source(at, strings.Repeat("11", 32)))
+	if rep := p.settle(ctx, req, s.Remittances[1], nil); rep.Status != http.StatusBadRequest {
+		t.Fatalf("another root at the tip: %d %s", rep.Status, rep.Body)
+	}
+
+	use(source(at+5, strings.Repeat("11", 32)))
 	if rep := p.settle(ctx, req, s.Remittances[1], nil); rep.Status != http.StatusBadRequest {
 		t.Fatalf("another root at a height the headers hold: %d %s", rep.Status, rep.Body)
 	}
@@ -185,8 +216,9 @@ func TestSettleTellsHeadersBehindFromAWrongRoot(t *testing.T) {
 	}
 }
 
-// A spend that pays this provider and could not be recorded is looked at
-// again: the entry is closed only by a spend that pays it nothing.
+// A spend that pays this provider and could not be recorded for now is
+// looked at again and recorded once, and the remittance for it that comes
+// after is answered 200 with no second record.
 func TestScanLooksAgainAtAPayoutItCouldNotRecord(t *testing.T) {
 	r, p, _, put := held(t, nil, 5000, bounty)
 	ctx := context.Background()
@@ -207,19 +239,63 @@ func TestScanLooksAgainAtAPayoutItCouldNotRecord(t *testing.T) {
 		p.mu.Unlock()
 		p.scanPayouts(ctx)
 	}
-	// The record fails: the claim is refused for now.
+	recorded := func() (n int) {
+		for _, pl := range p.ledger.payments() {
+			if pl.Txid == by {
+				n++
+			}
+		}
+		return n
+	}
+	// The record fails for now: an earlier payment claims the coin the
+	// settlement spends.
+	other := strings.Repeat("ab", 32)
+	if c, err := p.ledger.take(payee.Payment{Txid: other, Satoshis: 1, Class: "settle", Inputs: spends(s.Tx)}); err != nil || c != payee.Accepted {
+		t.Fatalf("the earlier payment: %v %v", c, err)
+	}
+	again()
+	if po := payout(); po != nil || recorded() != 0 {
+		t.Fatalf("a payout that could not be recorded closed the entry: %+v", po)
+	}
+	// The network refused the earlier payment, and it lets its coins go.
+	p.ledger.forget(other)
+	again()
+	if po := payout(); po == nil || po.Via != "scan" || po.Settlement != by || po.Satoshis != 5000 || po.Rank != 1 || recorded() != 1 {
+		t.Fatalf("the next look takes it: %+v, %d record(s)", po, recorded())
+	}
+	req := httptest.NewRequest(http.MethodPost, "/settle", nil)
+	if rep := p.settle(ctx, req, s.Remittances[1], nil); rep.Status != http.StatusOK || recorded() != 1 {
+		t.Fatalf("the remittance after the scan: %d %s, %d record(s)", rep.Status, rep.Body, recorded())
+	}
+	again()
+	if po := payout(); po.Via != "scan" || recorded() != 1 {
+		t.Fatalf("a look after that: %+v, %d record(s)", po, recorded())
+	}
+}
+
+// A spend that pays this provider an output it signed a note not to take
+// can never be recorded: the entry is closed, under a name of its own, and
+// not looked at again.
+func TestScanClosesAPayoutItCanNeverRecord(t *testing.T) {
+	r, p, _, put := held(t, nil, 5000, bounty)
+	ctx := context.Background()
+	me := p.signer.Identity.Compressed()
+	s, err := r.writer.Settle(ctx, put, []testwriter.Payee{{Identity: me, Rank: 1, Sats: 5000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := s.Tx.TxID().String()
 	p.noteMu.Lock()
 	p.notTaken = map[string]bool{by: true}
 	p.noteMu.Unlock()
-	again()
-	if po := payout(); po != nil {
-		t.Fatalf("a payout that could not be recorded closed the entry: %+v", po)
-	}
-	p.noteMu.Lock()
-	p.notTaken = nil
-	p.noteMu.Unlock()
-	again()
-	if po := payout(); po == nil || po.Via != "scan" || po.Settlement != by || po.Satoshis != 5000 || po.Rank != 1 {
-		t.Fatalf("the next look takes it: %+v", po)
+	p.mu.Lock()
+	p.scanned = nil
+	p.mu.Unlock()
+	p.scanPayouts(ctx)
+	p.mu.Lock()
+	po, open := p.st.Payouts[put.C], p.payoutOpenLocked(put.C)
+	p.mu.Unlock()
+	if po == nil || po.Via != viaNotTaken || po.Settlement != by || open || p.ledger.has(by) {
+		t.Fatalf("a payment noted as not taken: %+v open %v", po, open)
 	}
 }

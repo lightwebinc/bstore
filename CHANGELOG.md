@@ -9,9 +9,11 @@ until 1.0, a minor release may change the configuration.
 
 - A provider's payout scan closed an entry as "spent, nothing to this
   provider" when the spend did pay the provider and the payment could not
-  be recorded at that moment (the ledger write failed, or the claim was
-  answered with a refusal). It now looks again, and closes an entry only on
-  a spend that pays it nothing.
+  be recorded at that moment (the ledger write failed, or an earlier
+  payment claimed the same coin). It now looks again. A payment it can
+  never record (one it signed a not-taken note for, or a transaction it
+  cannot carry) closes the entry as `spent, paying an output this provider
+  cannot take`, logged once; before, the second of these was silent.
 - A provider whose headers had not reached a settlement's block answered a
   remittance `400`, which a writer takes as final. It answers `503` with
   `Retry-After`, as it does when its headers do not answer, and the writer
@@ -19,6 +21,13 @@ until 1.0, a minor release may change the configuration.
   the one its headers hold at a height they have reached.
 - A provider with no header source answers a remittance `500` and says so,
   where it answered `503` as if the lack would pass.
+- A writer sent a remittance a payee had not taken (`429`, a `5xx`, no
+  answer) again on every pass, 10 seconds apart, for as long as the race
+  lived. It now waits for the payee's `Retry-After`, or a pause that
+  doubles from 10 seconds to at most 10 minutes. The payee stays owed.
+- A provider reads its header source's tip at most once in 3 seconds when
+  remittances name a block its headers do not verify, where each such
+  remittance cost a tip read.
 
 ## 0.46.0 - 2026-12-08
 

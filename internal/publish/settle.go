@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -68,6 +69,12 @@ type PayeeRecord struct {
 	Remitted   bool   `json:"remitted,omitempty"`
 	Refused    string `json:"refused,omitempty"`
 	Last       string `json:"last,omitempty"`
+	// After is when a remittance that was not taken is sent again (Unix
+	// seconds), and Wait the pause that led to it (seconds): a payee that
+	// answers 429 or 5xx, or does not answer, is asked again ever less
+	// often, up to remitWaitMost apart. It stays owed all the while.
+	After int64 `json:"after,omitempty"`
+	Wait  int64 `json:"wait,omitempty"`
 	// Spent is the transaction the node shows spending this payee's
 	// output: only the payee's key can, so the payee has its share
 	// whoever told it (a bridged incumbent learns of it from its front,
@@ -487,17 +494,39 @@ func (p *Publisher) resumeSettlement(ctx context.Context, r *Race, wait bool) er
 // does 202 (the payee holds it for confirmation and takes it once the
 // settlement mines; nothing more is owed it). 400 is the payee's refusal,
 // final. Anything else decided nothing (503 is a payee whose own headers or
-// node did not answer, 429 its rate limit), and the remittance is sent
-// again.
+// node did not answer, 429 its rate limit, 500 a payee set up with no
+// header source), and the remittance is sent again, after a pause (later).
 func (py *PayeeRecord) answered(status int, body []byte) {
 	switch status {
 	case http.StatusOK, http.StatusAccepted:
-		py.Remitted, py.Last = true, ""
+		py.Remitted, py.Last, py.After, py.Wait = true, "", 0, 0
 	case http.StatusBadRequest:
 		py.Refused = firstLine(string(body))
 	default:
 		py.Last = fmt.Sprintf("%d %s", status, firstLine(string(body)))
 	}
+}
+
+// remitWaitFirst is the pause after a remittance a payee did not take, and
+// remitWaitMost how long the pause grows to, doubling from the first. A
+// payee's Retry-After is honored when it asks for longer, up to the same
+// bound.
+const (
+	remitWaitFirst = 10 * time.Second
+	remitWaitMost  = 10 * time.Minute
+)
+
+// later sets when a remittance that decided nothing is sent again. The
+// payee stays owed: nothing is dropped, it is only asked less often, so a
+// payee that will not answer for a long time (headers stalled, no header
+// source) does not get a request every pass for as long as the race lives.
+func (py *PayeeRecord) later(now time.Time, retryAfter string) {
+	w := max(2*time.Duration(py.Wait)*time.Second, remitWaitFirst)
+	if v, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && v > 0 {
+		w = max(w, time.Duration(min(v, int(remitWaitMost/time.Second)))*time.Second)
+	}
+	w = min(w, remitWaitMost)
+	py.Wait, py.After = int64(w/time.Second), now.Add(w).Unix()
 }
 
 // remit sends each payee not yet told its BRC-29 remittance, unicast, at
@@ -536,16 +565,26 @@ func (p *Publisher) remit(ctx context.Context, r *Race, tx *transaction.Transact
 			}
 			continue
 		}
+		// Not taken a moment ago: still owed, and not asked again yet.
+		if now := p.cfg.Now(); py.After > now.Unix() {
+			if fwd == "" {
+				left++
+			}
+			continue
+		}
 		body, _ := json.Marshal(map[string]any{"entry": r.Entry, "rank": py.Rank, "transaction": base64.StdEncoding.EncodeToString(beef),
 			"outputIndex": py.Vout, "derivationPrefix": prefix, "derivationSuffix": storerec.DerivationSuffix(py.Rank),
 			"senderIdentityKey": p.IdentityHex()})
 		call, err := p.Post(ctx, strings.TrimRight(py.Front, "/")+"/settle", body, 0)
+		retryAfter := ""
 		if err != nil {
 			py.Last = firstLine(err.Error())
 		} else {
 			py.answered(call.Status, call.Body)
+			retryAfter = call.retryAfter
 		}
 		if !py.Done() {
+			py.later(p.cfg.Now(), retryAfter)
 			if fwd != "" {
 				py.Last = ForwardedNote(fwd)
 			} else {

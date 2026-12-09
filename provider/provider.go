@@ -245,6 +245,10 @@ type Provider struct {
 	// scanned is when each entry's hold output was last looked at for a
 	// payout (under mu).
 	scanned map[string]scanMark
+	// The header source's tip as a remittance check last read it (settleTip).
+	tipMu   sync.Mutex
+	tipHeld uint32
+	tipAt   time.Time
 	// claims are the hold outputs the entries being decided name, each
 	// the entry deciding on it (under mu): two workers never take two
 	// entries on one output.

@@ -358,6 +358,22 @@ not do, stated so that nobody finds it by accident.
     block on that word too (known, not mined: row C32). A node of your own (`chain asset:<url>`) removes
     that trust. Its free tier allows 3 requests a second: a busy provider
     or gateway needs an API key (`woc_key`) or a node.
+17. **A remittance not taken is sent again ever less often, without end.**
+    A payee that answers `429` or `5xx`, or does not answer, stays owed
+    and is asked again after its `Retry-After`, or after a pause that
+    doubles from 10 seconds to 10 minutes. Nothing ends the asking but an
+    answer or the payee spending its output: a payee whose headers never
+    reach the settlement's block, or that has no header source, is asked
+    every 10 minutes for as long as the race is kept, and is paid by its
+    own scan of the hold output's spend.
+18. **A provider's remittance check is as good as its header source.** A
+    source that answers "not found" for a height at or below the tip it
+    reports (a gap, or a store that starts above the block) makes an
+    honest proof at that height a final `400`; the provider's scan still
+    finds the output. A provider's scan closes an entry it can never
+    record (a payment it signed a not-taken note for, or a transaction it
+    cannot carry) as `spent, paying an output this provider cannot take`,
+    logged once.
 
 See [spec.md](spec.md) section 20 for what the contract itself does not do.
 
