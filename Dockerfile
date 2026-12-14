@@ -7,7 +7,7 @@
 #   docker build --target provider -t ghcr.io/lightwebinc/bstore-provider .  # a storage provider
 #   docker build --target devchain -t ghcr.io/lightwebinc/bstore-devchain .  # the local chain
 #
-# The builder is pinned by digest to the builder toolchain, Go 1.27.4, so
+# The builder is pinned by digest to the builder toolchain, Go 1.27.5, so
 # scanning sees the standard library that ships.
 #
 # No ENV defaults are baked in. The hosts, the header source, the node, the
@@ -30,7 +30,7 @@
 
 # The builder runs on the build machine's own platform and cross-compiles
 # to the target's, so an arm64 image needs no emulation.
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:cf2fc05a29c7c40e7e14c6528ed5ca016d2b82daa1104c8004d9679589c7ed4d AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
 RUN apk add --no-cache git ca-certificates
 WORKDIR /src
 ENV GOWORK=off
