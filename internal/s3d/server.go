@@ -44,6 +44,12 @@ type Options struct {
 	// LockWait is how long an identity another process has open (a
 	// command run against it) is waited for at start.
 	LockWait time.Duration
+	// TakeLease moves the leases of the identities and the local
+	// provider's data directory to this host (-take-lease); HostID is this
+	// host's identity for them, for a host with no lasting identity of its
+	// own (a container). See bcommon homelock.
+	TakeLease bool
+	HostID    string
 	// NoListen starts the gateway without its S3 listener: its only
 	// reader is the program it runs in (ReadObject). The metrics and
 	// profile listeners are served as configured.
@@ -163,7 +169,7 @@ func New(ctx context.Context, cfg *Config, opts Options) (*Server, error) {
 		if err != nil {
 			return nil, fmt.Errorf("local provider: %w", err)
 		}
-		if s.local, err = provider.New(ctx, pc, provider.Options{}); err != nil {
+		if s.local, err = provider.New(ctx, pc, provider.Options{TakeLease: opts.TakeLease, HostID: opts.HostID}); err != nil {
 			return nil, fmt.Errorf("local provider: %w", err)
 		}
 		if err := s.local.Start(ctx); err != nil {
@@ -189,7 +195,7 @@ func New(ctx context.Context, cfg *Config, opts Options) (*Server, error) {
 			FeeSource: v.FeeSource, Mainnet: cfg.Mainnet,
 			PieceTree: cfg.PieceTree, EntryTree: cfg.EntryTree, PieceAhead: cfg.PieceAhead, EntryAhead: cfg.EntryAhead, PieceWorkers: cfg.PieceWorkers,
 			HoldAhead: cfg.HoldAhead, HoldTree: cfg.HoldTree, Store: s.store, Delivery: d, Reader: s.reader, FrontHTTP: fetchHTTP,
-			LockWait: opts.LockWait, Logf: opts.Logf, Now: opts.Now})
+			LockWait: opts.LockWait, TakeLease: opts.TakeLease, HostID: opts.HostID, Logf: opts.Logf, Now: opts.Now})
 		if err != nil {
 			return nil, fmt.Errorf("identity %s (bstore s3d init creates it): %w", name, err)
 		}

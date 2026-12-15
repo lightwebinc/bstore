@@ -18,6 +18,7 @@ import (
 
 	"github.com/lightwebinc/bcommon/acceptance"
 	"github.com/lightwebinc/bcommon/feepolicy"
+	"github.com/lightwebinc/bcommon/homelock"
 
 	"github.com/lightwebinc/bcommon/chaincfg"
 	"github.com/lightwebinc/bstore/internal/acceptcfg"
@@ -260,9 +261,12 @@ func (g *global) open(ctx context.Context) (*home, error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	pub, err := publish.Open(ctx, publish.Config{Dir: g.home, Chain: v.Chain, Known: v.Known, Tip: v.Tip, Settler: v.Settler,
 		FeeSource: v.FeeSource, Mainnet: cfg.Network == "main", Accept: cfg.AcceptPolicy(), Status: status,
-		PieceTree: cfg.PieceTree, EntryTree: cfg.EntryTree, HoldAhead: cfg.HoldAhead, Store: st, Delivery: d, Reader: rd, FrontHTTP: frontHC, Logf: g.logf})
+		PieceTree: cfg.PieceTree, EntryTree: cfg.EntryTree, HoldAhead: cfg.HoldAhead, Store: st, Delivery: d, Reader: rd, FrontHTTP: frontHC, TakeLease: g.takeLease, HostID: g.hostID, Logf: g.logf})
 	if errors.Is(err, publish.ErrInUse) {
 		return nil, usage("%v: one process at a time uses a home; a running gateway (bstore s3d) holds its identities and judges, settles and reclaims their races itself, so stop it to run this command there", err)
+	}
+	if errors.Is(err, homelock.ErrLeased) {
+		return nil, usage("%v", err)
 	}
 	if err != nil {
 		return nil, err

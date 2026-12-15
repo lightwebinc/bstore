@@ -110,6 +110,8 @@ serves all three).
 | `-home DIR` | `$BSTORE_HOME`, else `~/.bstore` | the identity's home |
 | `-bucket B` | `config.json`'s `bucket`, else the only bucket listed | the bucket: its identifier, or its S3 name (`-` for `_`) |
 | `-hosts URLS` | `config.json`'s `hosts` | overlay hosts, comma separated, for this run |
+| `-host-id ID` | `$BSTORE_HOST_ID` | this host's identity for the home's lease, for a host with no lasting identity of its own (a container); keep it the same across restarts and different between instances ([usage.md](usage.md#one-host-at-a-time)) |
+| `-take-lease` | off | move the home's lease (and a gateway's identities' leases) to this host: once, after nothing on the host that holds it uses the home |
 | `-v` | off | verbose: the log on standard error |
 | `-version` | | print the version (also `bstore version`) |
 
@@ -120,6 +122,7 @@ serves all three).
 | Variable | Meaning |
 | --- | --- |
 | `BSTORE_HOME` | the home when `-home` is not given |
+| `BSTORE_HOST_ID` | the host id when `-host-id` is not given |
 | `BSTORE_COMMIT` | how synced writes reach the disk: `auto` (default) group-commits them on XFS (Linux), where that measured faster, and syncs each alone elsewhere; `group` group-commits them everywhere (one `syncfs` per group on Linux, an `fsync` per file and directory elsewhere); `direct` syncs each alone |
 
 ### Command flags
@@ -214,7 +217,9 @@ time.
 ## bstore s3d
 
 `bstore s3d <command> -config FILE`; the configuration file is in
-[s3.md](s3.md#configure).
+[s3.md](s3.md#configure). `fund`, `rescan` and `run` take each identity's
+lock and lease; `bstore`'s global `-take-lease` and `-host-id` apply to them
+([usage.md](usage.md#one-host-at-a-time)).
 
 | Command | Flags |
 | --- | --- |
@@ -248,9 +253,10 @@ zero-infrastructure profile for the network `mainnet` selects.
 | `rescan` | `-config FILE -from H [-to H]`: **coinbase: only on a regtest chain you run (development and tests)** |
 | `run` | `-config FILE` |
 | `doctor` | `-config FILE`, `-ca FILE` (a PEM file trusted for the front's certificate) |
+| `run`, `fund`, `rescan` | also `-take-lease` (move the data directory's lease to this host, once) and `-host-id ID` (over the configuration's `host_id`); see [usage.md](usage.md#one-host-at-a-time) |
 | `version` | |
 
-The configuration's keys: `data`, `listen`, `tls_cert`, `tls_key`,
+The configuration's keys: `data`, `host_id`, `listen`, `tls_cert`, `tls_key`,
 `public_url`, `chain`, `node`, `settle`, `rpc_user`, `rpc_pass`,
 `arcade_key`, `headers`, `headers_token`, `woc_key`, `woc_rate`, `hosts`,
 `facade`, `uhrp_topic`, `buckets`, `backend`, `export`, `quota_bytes`,
@@ -310,15 +316,21 @@ Each image carries the licenses under `/usr/share/doc/bstore/` (`LICENSE`,
 directory starts owned by nonroot; a bind mount keeps the host directory's
 owner, so make it writable by uid 65532 or run with `--user`.
 
+Each container has a new host name and no machine identity, so every
+container that opens a home names a host id that stays the same for that
+home: `BSTORE_HOST_ID` for `bstore`, `host_id` (or `-host-id`) for
+`bstore-provider` ([usage.md](usage.md#one-host-at-a-time)). Without one,
+the home's lease refuses the next container.
+
 *Build the command image, create a home in a named volume, and fund it.*
 
 ```console
 $ docker build -t bstore .
-$ docker run --rm -v bstore-home:/home/nonroot/.bstore bstore init -network main \
+$ docker run --rm -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore init -network main \
     -hosts https://overlay.example.com
-$ docker run --rm -v bstore-home:/home/nonroot/.bstore bstore fund
-$ docker run --rm -i -v bstore-home:/home/nonroot/.bstore bstore fund -beef - < payment.beef
-$ docker run --rm -v bstore-home:/home/nonroot/.bstore bstore fund -txid <txid>
+$ docker run --rm -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore fund
+$ docker run --rm -i -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore fund -beef - < payment.beef
+$ docker run --rm -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore fund -txid <txid>
 ```
 
 The four images are published by a manual workflow

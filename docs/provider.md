@@ -705,6 +705,7 @@ GorillaPool's public arcade.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `data` | required | the data directory, absolute: `wallet/`, `state.json` and `state.log.<gen>` (below), `fundings.log`, `ads/` (journal rows of versions before the log, read once), `store/`, `roots/`, `payments.jsonl` |
+| `host_id` | none | this host's identity for the data directory's lease, for a host with no lasting identity of its own (a container): a value that stays the same across restarts. `-host-id` overrides it. Keep the configuration file that sets it outside `data`: an id that moves with the data directory makes two hosts one to the lease ([usage.md](usage.md#one-host-at-a-time)) |
 | `listen` | `127.0.0.1:8095` | the address the routes are served on |
 | `tls_cert`, `tls_key` | none | serve TLS directly; otherwise a TLS proxy in front terminates it |
 | `public_url` | required | the `https` URL the routes are reached at: objects under `<public_url>/chirp/v1/`, the front at `<public_url>/bstore/v1`; no trailing slash, query, fragment or user |

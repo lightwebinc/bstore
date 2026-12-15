@@ -263,13 +263,17 @@ same.
 
 ```bash
 docker build -t bstore .
-docker run --rm -v bstore-home:/home/nonroot/.bstore bstore init -network main -hosts https://overlay.example.com
-docker run --rm -v bstore-home:/home/nonroot/.bstore bstore fund
-docker run --rm -v bstore-home:/home/nonroot/.bstore bstore get photos/cat.jpg - -proof-root > cat.jpg
+docker run --rm -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore init -network main -hosts https://overlay.example.com
+docker run --rm -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore fund
+docker run --rm -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore get photos/cat.jpg - -proof-root > cat.jpg
 ```
 
 The home lives in the named volume; standard output carries the file, so
-no bind mount needs to be writable by the image's user (uid 65532).
+no bind mount needs to be writable by the image's user (uid 65532). Each
+run is a new container with a new host name, so give the home a host id
+that stays the same (`-e BSTORE_HOST_ID=writer-1`), and run once with
+`-take-lease` when an existing home first gets one
+([usage.md](usage.md#one-host-at-a-time)).
 
 ## Stop everything
 

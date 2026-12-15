@@ -463,6 +463,8 @@ Every bound, what each operation costs, and the known limits are in
 | `fund` exits 1, pays nothing | the transaction does not pay this home's fund address | check the address `bstore fund` prints and the txid |
 | WhatsOnChain answers 429, or calls are slow | the free tier's 3 requests a second are spent | an API key (`woc_key`, `woc_rate`), or a node (`chain asset:URL`) |
 | `due` lists a forwarded remittance | a bridged incumbent's share, forwarded by its bridge | nothing: it clears when the payee spends its output |
+| exit 2, `the home ... is leased to the host ...` | the home (or identity, or data directory) is used from another host | if nothing there uses it any more, run one command with `-take-lease` ([usage.md](usage.md#one-host-at-a-time)) |
+| exit 2, `in use by another process` | another command or a gateway on this host holds it | wait for it, or stop the gateway to run the command |
 | a provider named as serving wrong bytes | its copy is damaged or it lies | challenge it; publish the outcome |
 
 ## 17. Where to go next
