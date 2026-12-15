@@ -208,6 +208,12 @@ func (d *Delivery) submit(ctx context.Context, t Target, beef []byte) error {
 // half a minute.
 const busyTries = 10
 
+// defaultHost submits for a Delivery given no HTTP client. Targets are the
+// operator's own choice and may be inside, so there is no address guard;
+// there is no proxy from the environment and no redirects.
+var defaultHost = &http.Client{Timeout: 2 * time.Minute, Transport: &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
 // submitOnce makes one attempt. It returns how long to wait before another
 // when the target asked for one, or zero: a 503 with Retry-After (a facade's
 // queue full), or a 429 with Retry-After (a provider's per-address submit
@@ -237,7 +243,7 @@ func (d *Delivery) submitOnce(ctx context.Context, t Target, beef []byte) (time.
 	req.Header.Set("x-topics", t.Topic)
 	hc := d.HTTP
 	if hc == nil {
-		hc = http.DefaultClient
+		hc = defaultHost
 	}
 	res, err := hc.Do(req)
 	if err != nil {

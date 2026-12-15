@@ -5,6 +5,24 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Fixed
+
+- The client (`bstore` reads, challenges and fronts) refused an advertised
+  URL at a loopback, private or link-local address, and reached one in the
+  shared address space (`100.64.0.0/10`), NAT64 (`64:ff9b::/96`), "this
+  network" (`0.0.0.0/8`), the reserved block (`240.0.0.0/4`) and the other
+  special ranges the gateway already refused. Both now apply one rule,
+  bcommon's `resolve.IsPublic`, at the dial, on the address a name resolved
+  to; the two lists bstore kept are gone. The gateway also refuses
+  `192.88.99.0/24` and `fec0::/10`, which that rule adds. `fetch_private`
+  turns the guard off, as before.
+- A reader or a delivery built without an HTTP client fell back to Go's
+  default client, which takes a proxy from the environment, follows
+  redirects and has no address guard. The fallbacks take no proxy and
+  follow no redirect, and the one that reaches advertised URLs refuses an
+  address that is not public. The commands always set their clients, so
+  nothing they do changes.
+
 ## 0.47.0 - 2026-12-09
 
 ### Changed

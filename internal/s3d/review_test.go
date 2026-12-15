@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"strings"
 	"testing"
 	"time"
@@ -49,20 +48,6 @@ func TestReplayQuotaPerKey(t *testing.T) {
 	now = now.Add(2 * time.Hour)
 	if e, _, _ := c.begin("a9", "a", now.Add(time.Hour)); e == nil {
 		t.Fatal("expired signatures still count")
-	}
-}
-
-func TestPublicAddr(t *testing.T) {
-	for _, s := range []string{"127.0.0.1", "10.1.2.3", "192.168.0.1", "169.254.1.1", "100.64.0.1", "0.0.0.1", "198.18.0.1",
-		"::1", "fe80::1", "fc00::1", "64:ff9b::a00:1", "2002:a00:1::1", "::ffff:127.0.0.1", "192.0.2.1", "2001:db8::1"} {
-		if publicAddr(net.ParseIP(s)) {
-			t.Errorf("%s counted public", s)
-		}
-	}
-	for _, s := range []string{"8.8.8.8", "2606:4700:4700::1111"} {
-		if !publicAddr(net.ParseIP(s)) {
-			t.Errorf("%s counted not public", s)
-		}
 	}
 }
 

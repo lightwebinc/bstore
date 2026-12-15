@@ -84,7 +84,8 @@ type Config struct {
 	// system's, for TLS to hosts, providers and advertisers.
 	CA string `json:"ca,omitempty"`
 	// FetchPrivate lets the gateway fetch from advertised URLs whose host
-	// resolves to a loopback, private or link-local address; off, such an
+	// resolves to an address that is not public (loopback, private, link-local
+	// and the other special ranges); off, such an
 	// advertisement is never fetched from.
 	FetchPrivate bool `json:"fetch_private,omitempty"`
 	// KeepFetched keeps, in the local store, each object a read fetched

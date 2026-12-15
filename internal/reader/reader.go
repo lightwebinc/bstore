@@ -189,7 +189,7 @@ func (r *Reader) ask(ctx context.Context, host string, q map[string]string) (*lo
 	req.Header.Set("Content-Type", "application/json")
 	hc := r.HTTP
 	if hc == nil {
-		hc = http.DefaultClient
+		hc = defaultHost
 	}
 	res, err := hc.Do(req)
 	if err != nil {

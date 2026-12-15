@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/lightwebinc/bcommon/acceptance"
@@ -66,7 +65,7 @@ type Config struct {
 	Quorum    int      `json:"quorum,omitempty"`
 	// CA is a PEM file of certificates trusted besides the system's;
 	// FetchPrivate lets reads and challenges reach advertised URLs on
-	// loopback or private addresses.
+	// addresses that are not public (loopback, private and the like).
 	CA           string `json:"ca,omitempty"`
 	FetchPrivate bool   `json:"fetch_private,omitempty"`
 	// Bounty is what a put asks for unless told otherwise; HoldAhead how
@@ -315,24 +314,13 @@ func certPool(path string) (*x509.CertPool, error) {
 }
 
 // fetchTransport reaches advertised URLs. Unless private addresses are
-// allowed, a connection to a loopback, private, link-local or unspecified
-// address is refused after resolution, so an advertisement cannot point
-// this client at its own network.
+// allowed, a connection to an address that is not public is refused after
+// resolution, by the gateway's rule, so an advertisement cannot point this
+// client at its own network.
 func fetchTransport(pool *x509.CertPool, private bool) *http.Transport {
 	d := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
 	if !private {
-		d.Control = func(_, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return err
-			}
-			ip := net.ParseIP(host)
-			if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-				ip.IsUnspecified() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() {
-				return fmt.Errorf("an advertised address %s is not public", host)
-			}
-			return nil
-		}
+		d.Control = reader.PublicOnly
 	}
 	return &http.Transport{DialContext: d.DialContext, TLSClientConfig: &tls.Config{RootCAs: pool},
 		MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: time.Minute}
