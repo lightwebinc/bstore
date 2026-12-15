@@ -1,3 +1,8 @@
+# Every container that opens a home names a host id (BSTORE_HOST_ID, or
+# host_id in a provider's configuration): a container made again, and each
+# `docker compose run`, has a new host name, and the home's lease would
+# refuse it (docs/usage.md, "One host at a time").
+#
 # The quickstart: bstore on one machine, in minutes, with no coin. A local
 # chain stands in for the network; two overlay hosts run the bstore module
 # over one MySQL, host-a with a terms route that prices the bulk questions;
@@ -132,6 +137,8 @@ services:
     <<: *cli
     profiles: []
     command: ["s3d", "run", "-config", "/etc/bstore/gateway.json"]
+    environment:
+      BSTORE_HOST_ID: quickstart-gateway
     configs:
       - source: gateway
         target: /etc/bstore/gateway.json
@@ -147,6 +154,8 @@ services:
   # named volume `home`, one directory each, named by BSTORE_HOME.
   bstore:
     <<: *cli
+    environment:
+      BSTORE_HOST_ID: quickstart-cli
     volumes:
       - home:/home/nonroot/.bstore
       - certs:/certs:ro
@@ -157,6 +166,10 @@ services:
   gw:
     <<: *cli
     entrypoint: ["/usr/local/bin/bstore", "-home", "/var/lib/bstore-s3d/identities/gw"]
+    # The gateway's own host id: this is the same identity, used while the
+    # gateway is stopped.
+    environment:
+      BSTORE_HOST_ID: quickstart-gateway
     configs:
       - source: gw-home
         target: /var/lib/bstore-s3d/identities/gw/config.json
@@ -174,6 +187,7 @@ configs:
     content: |
       {
         "data": "/var/lib/bstore-provider",
+        "host_id": "quickstart-provider-a",
         "listen": "0.0.0.0:8095",
         "tls_cert": "/certs/provider-a.pem",
         "tls_key": "/certs/provider-a-key.pem",
@@ -193,6 +207,7 @@ configs:
     content: |
       {
         "data": "/var/lib/bstore-provider",
+        "host_id": "quickstart-provider-b",
         "listen": "0.0.0.0:8095",
         "tls_cert": "/certs/provider-b.pem",
         "tls_key": "/certs/provider-b-key.pem",

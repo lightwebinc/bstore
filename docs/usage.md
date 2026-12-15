@@ -64,6 +64,12 @@ configuration (or `-host-id`) for `bstore-provider`. A lease taken under a
 host id is that id's alone, so the first run with a new or changed id takes
 the lease with `-take-lease`.
 
+Keep the host id outside the home. It names the host, not the home: an id
+that moves with the home (a provider configuration file kept in its data
+directory, for example) arrives on the new host with the files, and the
+lease then takes two hosts for one. Set it in a configuration file kept
+outside the data directory, or through `-host-id` or `BSTORE_HOST_ID`.
+
 The lease is a record, not an arbiter: two hosts that start on a home with
 no lease in the same moment can both succeed, and on a tree that is copied
 rather than shared a host sees the other's lease only once it has been

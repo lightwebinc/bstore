@@ -316,15 +316,21 @@ Each image carries the licenses under `/usr/share/doc/bstore/` (`LICENSE`,
 directory starts owned by nonroot; a bind mount keeps the host directory's
 owner, so make it writable by uid 65532 or run with `--user`.
 
+Each container has a new host name and no machine identity, so every
+container that opens a home names a host id that stays the same for that
+home: `BSTORE_HOST_ID` for `bstore`, `host_id` (or `-host-id`) for
+`bstore-provider` ([usage.md](usage.md#one-host-at-a-time)). Without one,
+the home's lease refuses the next container.
+
 *Build the command image, create a home in a named volume, and fund it.*
 
 ```console
 $ docker build -t bstore .
-$ docker run --rm -v bstore-home:/home/nonroot/.bstore bstore init -network main \
+$ docker run --rm -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore init -network main \
     -hosts https://overlay.example.com
-$ docker run --rm -v bstore-home:/home/nonroot/.bstore bstore fund
-$ docker run --rm -i -v bstore-home:/home/nonroot/.bstore bstore fund -beef - < payment.beef
-$ docker run --rm -v bstore-home:/home/nonroot/.bstore bstore fund -txid <txid>
+$ docker run --rm -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore fund
+$ docker run --rm -i -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore fund -beef - < payment.beef
+$ docker run --rm -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore fund -txid <txid>
 ```
 
 The four images are published by a manual workflow

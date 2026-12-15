@@ -263,9 +263,9 @@ same.
 
 ```bash
 docker build -t bstore .
-docker run --rm -v bstore-home:/home/nonroot/.bstore bstore init -network main -hosts https://overlay.example.com
-docker run --rm -v bstore-home:/home/nonroot/.bstore bstore fund
-docker run --rm -v bstore-home:/home/nonroot/.bstore bstore get photos/cat.jpg - -proof-root > cat.jpg
+docker run --rm -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore init -network main -hosts https://overlay.example.com
+docker run --rm -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore fund
+docker run --rm -e BSTORE_HOST_ID=writer-1 -v bstore-home:/home/nonroot/.bstore bstore get photos/cat.jpg - -proof-root > cat.jpg
 ```
 
 The home lives in the named volume; standard output carries the file, so
