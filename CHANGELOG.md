@@ -5,6 +5,18 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Fixed
+
+- The client (`bstore` reads, challenges and fronts) refused an advertised
+  URL at a loopback, private or link-local address, and reached one in the
+  shared address space (`100.64.0.0/10`), NAT64 (`64:ff9b::/96`), "this
+  network" (`0.0.0.0/8`), the reserved block (`240.0.0.0/4`) and the other
+  special ranges the gateway already refused. Both now apply one rule,
+  bcommon's `resolve.IsPublic`, at the dial, on the address a name resolved
+  to; the two lists bstore kept are gone. The gateway also refuses
+  `192.88.99.0/24` and `fec0::/10`, which that rule adds. `fetch_private`
+  turns the guard off, as before.
+
 ## 0.47.0 - 2026-12-09
 
 ### Changed

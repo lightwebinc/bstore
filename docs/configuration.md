@@ -161,7 +161,7 @@ serves all three).
 | `providers` | none | providers' submit routes: without a facade, entries (and piece carriers) go to each |
 | `uploads` | none | providers' public URLs: without a facade, a closure goes to each by BRC-167 upload session instead of as piece carriers, and the entry to the submit route at each URL's origin |
 | `quorum` | 1 | hosts that must take an entry when there is no facade |
-| `ca`, `fetch_private` | none, false | certificates trusted besides the system's; whether advertised URLs at loopback, private or link-local addresses are reached |
+| `ca`, `fetch_private` | none, false | certificates trusted besides the system's; whether advertised URLs at addresses that are not public (loopback, private, link-local, shared address space, NAT64 and the other special ranges) are reached; the check is made on the address a name resolves to, at the connection |
 | `bounty` | none | what a put asks for unless told otherwise: `satoshis`, `t`, `k`, `retention_seconds`, `deadline_blocks`, `check_c` |
 | `hold_ahead` | 16,384 | mined hold outputs of a bounty kept ready: the puts one block interval absorbs (27 a second on a ten-minute chain); each locks its bounty until its race ends, and a wallet too small fills what it can |
 | `race_window_seconds` | 3600 | the writer's race window |

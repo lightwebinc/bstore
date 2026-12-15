@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -28,6 +29,7 @@ import (
 	"time"
 
 	"github.com/lightwebinc/bcommon/acceptance"
+	"github.com/lightwebinc/bcommon/resolve"
 
 	"github.com/lightwebinc/bcommon/chaincfg"
 	"github.com/lightwebinc/bstore/internal/publish"
@@ -238,54 +240,37 @@ func certPool(path string) (*x509.CertPool, error) {
 }
 
 // fetchTransport reaches advertisers' URLs. Unless private addresses are
-// allowed, a connection to a loopback, private, link-local or unspecified
-// address is refused after resolution, so an advertisement cannot point
-// the gateway at its own network.
+// allowed, a connection to an address that is not public is refused after
+// resolution, so an advertisement cannot point the gateway at its own
+// network.
 func fetchTransport(pool *x509.CertPool, private bool) *http.Transport {
 	d := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
 	if !private {
-		d.Control = func(_, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return err
-			}
-			if !publicAddr(net.ParseIP(host)) {
-				return fmt.Errorf("refused: %s is not a public address", host)
-			}
-			return nil
-		}
+		d.Control = PublicOnly
 	}
 	return &http.Transport{DialContext: d.DialContext, TLSClientConfig: &tls.Config{RootCAs: pool},
 		MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second,
 		ResponseHeaderTimeout: 15 * time.Second}
 }
 
-// nonPublic are the ranges an advertised URL is never fetched from, beside
-// what net.IP classifies as loopback, private, link-local, multicast or
-// unspecified: shared address space, benchmarking, "this network", and the
-// IPv6 forms that carry an IPv4 address (NAT64, 6to4, Teredo) or are
-// discard-only and documentation.
-var nonPublic = func() []*net.IPNet {
-	var out []*net.IPNet
-	for _, c := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24",
-		"203.0.113.0/24", "240.0.0.0/4", "64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "2001::/32", "100::/64", "2001:db8::/32"} {
-		_, n, _ := net.ParseCIDR(c)
-		out = append(out, n)
-	}
-	return out
-}()
+// discardOnly is the IPv6 discard prefix (RFC 6666), refused beside what
+// resolve.IsPublic refuses at the pinned bcommon; it goes when the pin has it.
+var discardOnly = netip.MustParsePrefix("100::/64")
 
-func publicAddr(ip net.IP) bool {
-	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsUnspecified() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() {
-		return false
+// PublicOnly is a net.Dialer's Control for every connection to an advertised
+// URL. It runs once for each address a connection is tried to, after name
+// resolution and before the connect, so it judges the address the socket
+// will reach and not the name: a name that passes a check and then resolves
+// to an inside address is still refused. The rule is resolve.IsPublic.
+func PublicOnly(_, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return fmt.Errorf("%w: %q", resolve.ErrNotPublic, address)
 	}
-	for _, n := range nonPublic {
-		if n.Contains(ip) {
-			return false
-		}
+	if a := ap.Addr().Unmap(); !resolve.IsPublic(a) || discardOnly.Contains(a.WithZone("")) {
+		return fmt.Errorf("%w: %s", resolve.ErrNotPublic, ap.Addr())
 	}
-	return true
+	return nil
 }
 
 // Identity is an identity's key, 66 hex digits.
