@@ -127,6 +127,11 @@ type Config struct {
 	// LockWait is how long Open waits for an identity another process has
 	// open; zero refuses at once (ErrInUse).
 	LockWait time.Duration
+	// TakeLease moves the identity's lease to this host (-take-lease);
+	// HostID is this host's identity for the lease, for a host with no
+	// lasting identity of its own (a container). See bcommon homelock.
+	TakeLease bool
+	HostID    string
 	// HoldAhead is how many mined hold outputs of each bounty value are kept
 	// ready, so a put never waits for a block; HoldWait is how long a put
 	// waits for one when none is ready. HoldTree is how many hold outputs
@@ -337,7 +342,7 @@ func Open(ctx context.Context, cfg Config) (*Publisher, error) {
 	if cfg.Store == nil || cfg.Delivery == nil || cfg.Chain == nil || cfg.Tip == nil || cfg.Settler == nil {
 		return nil, errors.New("publish: a store, a delivery, a chain view, a header source and a settlement leg are required")
 	}
-	lk, err := lockDirWait(ctx, cfg.Dir, cfg.LockWait)
+	lk, err := lockDirWait(ctx, cfg.Dir, cfg.LockWait, cfg.TakeLease, cfg.HostID)
 	if err != nil {
 		return nil, err
 	}

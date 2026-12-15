@@ -3,6 +3,23 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## Unreleased
+
+### Added
+
+- A home is used from one host at a time (bcommon `homelock`). Besides the
+  lock, which excludes other processes on the same host, the first command
+  that takes a home writes a lease naming its host, and another host is
+  refused until it runs once with `-take-lease`. The same holds for a
+  gateway's identities and a provider's data directory. A container sets a
+  host id that stays the same across restarts: `-host-id` or
+  `BSTORE_HOST_ID` for `bstore`, `host_id` or `-host-id` for
+  `bstore-provider`.
+- `bstore-provider` takes its data directory's lock (`run`, `fund`,
+  `rescan`): before, two of them could write one wallet. `bstore s3d fund`
+  and `rescan` take the identity's lock before reading its wallet, so a
+  running gateway is refused rather than raced.
+
 ## 0.47.2 - 2026-12-15
 
 ### Changed

@@ -35,6 +35,40 @@ One process at a time uses a home (an advisory lock on its directory): two
 processes writing one identity's records would each overwrite what the
 other spent. Back the home up: the wallet is the identity.
 
+### One host at a time
+
+A home holds coin and the record of what it spent, so it is used from one
+host at a time; two hosts would each spend what the other already spent.
+The lock excludes other processes on the same host only: it does not reach
+across hosts on a shared or synchronized file tree. So the first command
+that takes the lock also writes the file `lease` in the home, naming this
+host, and the lease stays when the command ends. A command on another host
+is refused (exit 2) with the name of the host that holds the lease. A
+gateway's identities (`bstore s3d`) and a provider's data directory
+(`bstore-provider`) carry the same lease.
+
+To move a home to another host:
+
+1. Stop every command and gateway that uses it on the old host.
+2. Bring the files across (wait for the synchronized folder, or copy the
+   whole directory).
+3. Run one command that opens the home on the new host with `-take-lease`,
+   for example `bstore -take-lease sync` (`bstore -take-lease s3d run
+   -config FILE` for a gateway, `bstore-provider run -config FILE
+   -take-lease` for a provider). Later commands need no flag.
+
+A host with no lasting identity of its own, above all a container (a new
+host name each time it is made), sets a host id that stays the same across
+restarts: `-host-id ID` or `BSTORE_HOST_ID` for `bstore`, `host_id` in the
+configuration (or `-host-id`) for `bstore-provider`. A lease taken under a
+host id is that id's alone, so the first run with a new or changed id takes
+the lease with `-take-lease`.
+
+The lease is a record, not an arbiter: two hosts that start on a home with
+no lease in the same moment can both succeed, and on a tree that is copied
+rather than shared a host sees the other's lease only once it has been
+copied. The rules are bcommon's [`homelock`](https://github.com/lightwebinc/bcommon/blob/main/docs/configuration.md#home-lock-homelock).
+
 No node is needed: on mainnet and testnet the home reads the chain from
 WhatsOnChain and broadcasts through GorillaPool's public arcade unless
 `config.json` names other backends. A node of your own (`-chain

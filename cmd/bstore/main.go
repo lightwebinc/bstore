@@ -117,6 +117,11 @@ global flags:
   -home DIR       the identity's home (default $BSTORE_HOME, else ~/.bstore)
   -bucket B       the bucket: its identifier, or its S3 name (default config.json's)
   -hosts URLS     overlay hosts, comma separated (default config.json's)
+  -host-id ID     this host's identity for the home's lease, for a host
+                  with no lasting identity of its own (a container);
+                  keep it the same across restarts (default $BSTORE_HOST_ID)
+  -take-lease     move the home's lease to this host: once, after
+                  nothing on the host that holds it uses the home
   -v              verbose: the log on standard error
 
 Run 'bstore <command> -h' for a command's flags. Exit codes: 0 done or
@@ -158,14 +163,18 @@ func helpOrUsage(err error) error {
 
 // global is the resolved home and the shared flags.
 type global struct {
-	home    string
-	bucket  string
-	hosts   string
-	verbose bool
-	stdin   io.Reader
-	stdout  io.Writer
-	stderr  io.Writer
-	getenv  func(string) string
+	home   string
+	bucket string
+	hosts  string
+	// hostID is -host-id (BSTORE_HOST_ID) and takeLease -take-lease: the
+	// home's lease (bcommon homelock).
+	hostID    string
+	takeLease bool
+	verbose   bool
+	stdin     io.Reader
+	stdout    io.Writer
+	stderr    io.Writer
+	getenv    func(string) string
 }
 
 // say writes a note to standard error, filtered for the terminal: a note
@@ -235,6 +244,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		home    = fs.String("home", "", "")
 		bucket  = fs.String("bucket", "", "")
 		hosts   = fs.String("hosts", "", "")
+		hostID  = fs.String("host-id", "", "")
+		take    = fs.Bool("take-lease", false, "")
 		verbose = fs.Bool("v", false, "")
 		showVer = fs.Bool("version", false, "")
 	)
@@ -280,7 +291,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		_, _ = fmt.Fprintln(stderr, "bstore:", termsafe.Text(err.Error()))
 		return exitUsage
 	}
-	g := &global{home: h, bucket: *bucket, hosts: *hosts, verbose: *verbose, stdin: stdin, stdout: stdout, stderr: stderr, getenv: getenv}
+	if *hostID == "" {
+		*hostID = getenv("BSTORE_HOST_ID")
+	}
+	g := &global{home: h, bucket: *bucket, hosts: *hosts, hostID: *hostID, takeLease: *take, verbose: *verbose, stdin: stdin, stdout: stdout, stderr: stderr, getenv: getenv}
 	err := cmd(ctx, g, rest[1:])
 	if err == nil {
 		return exitOK

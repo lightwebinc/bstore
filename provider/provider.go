@@ -83,6 +83,11 @@ type Options struct {
 	// Accept, when set, adjusts the payment verifier once it is built
 	// (tests: a broadcaster or a status source of their own).
 	Accept func(*acceptance.Verifier)
+	// TakeLease moves the data directory's lease to this host
+	// (-take-lease); HostID, when set, is this host's identity for the
+	// lease in place of the configuration's host_id. See bcommon homelock.
+	TakeLease bool
+	HostID    string
 }
 
 // Front makes a provider the market front of spec section 17 for an
@@ -135,6 +140,8 @@ type Settlement struct {
 type Provider struct {
 	cfg  *Config
 	opts Options
+	// unlock releases the data directory's lock.
+	unlock func()
 
 	st *State
 	mu sync.Mutex // the state
@@ -294,7 +301,7 @@ func Init(data string) (string, error) {
 }
 
 // New opens a provider over a checked configuration; Start serves it.
-func New(ctx context.Context, cfg *Config, opts Options) (*Provider, error) {
+func New(ctx context.Context, cfg *Config, opts Options) (_ *Provider, err error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
@@ -304,6 +311,18 @@ func New(ctx context.Context, cfg *Config, opts Options) (*Provider, error) {
 	if opts.Logf == nil {
 		opts.Logf = log.Printf
 	}
+	// The data directory is taken before the wallet is read: the pool is
+	// read into memory and written back whole, so one read before the lock
+	// could be spent by another process in between.
+	unlock, err := LockData(ctx, cfg, opts.TakeLease, opts.HostID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			unlock()
+		}
+	}()
 	w, err := bwallet.Open(WalletDir(cfg.Data), Profile)
 	if err != nil {
 		return nil, fmt.Errorf("wallet (run bstore-provider init first): %w", err)
@@ -341,7 +360,7 @@ func New(ctx context.Context, cfg *Config, opts Options) (*Provider, error) {
 	p := &Provider{cfg: cfg, inc: newIncremental(cfg.Limits.ClosureCacheMB << 20), opts: opts, st: st, index: newEntryIndex(st.Entries), fundings: fundings, wallet: w, signer: signer, pool: w.Pool,
 		queue: make(chan string, 4096), queued: map[string]uint8{}, metrics: newMetrics(),
 		adSends: make(chan struct{}, cfg.Limits.AdSends), adDir: adDir, adFiles: adFiles, heldObjects: map[[32]byte]int32{},
-		log: stlog, checkpointAt: opts.Now()}
+		log: stlog, checkpointAt: opts.Now(), unlock: unlock}
 	p.saveEnd = sync.NewCond(&p.mu)
 	if cfg.Limits.AdBatch > 1 {
 		p.adAsks = make(chan adAsk)
@@ -684,6 +703,9 @@ func (p *Provider) Close() error {
 	}
 	if cerr := p.log.close(); err == nil {
 		err = cerr
+	}
+	if p.unlock != nil {
+		p.unlock()
 	}
 	return err
 }

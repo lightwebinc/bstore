@@ -32,6 +32,7 @@ import (
 	"github.com/lightwebinc/bcommon/bwallet"
 
 	"github.com/lightwebinc/bcommon/chaincfg"
+	"github.com/lightwebinc/bcommon/homelock"
 	"github.com/lightwebinc/bstore/provider"
 )
 
@@ -80,6 +81,13 @@ commands:
                                  (-ca: a PEM file trusted for the front's certificate)
   version                        print the version
 
+flags of run, fund and rescan:
+  -host-id ID         this host's identity for the data directory's lease, for a host
+                      with no lasting identity of its own (a container); keep it the
+                      same across restarts (default: the configuration's host_id)
+  -take-lease         move the data directory's lease to this host: once, after
+                      nothing on the host that holds it uses the directory
+
 docs/provider.md is the operator's guide: the configuration file, the
 terms, the limits and the metrics.`
 
@@ -107,6 +115,8 @@ func run(args []string) error {
 	to := fs.Uint("to", 0, "last block height to rescan for coinbase (default the tip)")
 	blocks := fs.Int("blocks", 0, "coinbase: only on a regtest chain you run (development and tests): blocks to mine (fund)")
 	caFile := fs.String("ca", "", "a PEM file trusted for the front's certificate (doctor)")
+	hostID := fs.String("host-id", "", "this host's identity for the data directory's lease (run, fund, rescan; default the configuration's host_id)")
+	takeLease := fs.Bool("take-lease", false, "move the data directory's lease to this host, once (run, fund, rescan)")
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -152,6 +162,13 @@ func run(args []string) error {
 		fmt.Printf("pool %d output(s), %d satoshis\n", w.Pool.Count(), w.Pool.Balance())
 		return nil
 	case "rescan", "fund":
+		// The data directory is taken before the wallet is read: a
+		// running provider, or another fund, writes the same pool.
+		unlock, err := lockData(ctx, cfg, *takeLease, *hostID)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		w, err := bwallet.Open(provider.WalletDir(cfg.Data), provider.Profile)
 		if err != nil {
 			return err
@@ -211,9 +228,9 @@ func run(args []string) error {
 		fmt.Printf("%d output(s) found; pool %d satoshis\n", n, w.Pool.Balance())
 		return nil
 	}
-	p, err := provider.New(ctx, cfg, provider.Options{})
+	p, err := provider.New(ctx, cfg, provider.Options{TakeLease: *takeLease, HostID: *hostID})
 	if err != nil {
-		return err
+		return leaseUsage(err)
 	}
 	if err := p.Start(ctx); err != nil {
 		return err
@@ -221,4 +238,23 @@ func run(args []string) error {
 	fmt.Printf("bstore-provider %s listening on %s, front %s\n", p.Identity(), p.Addr(), cfg.FrontURL())
 	<-ctx.Done()
 	return p.Close()
+}
+
+// lockData takes the data directory (provider.LockData). A directory in
+// use or leased to another host is a usage error (exit 2).
+func lockData(ctx context.Context, cfg *provider.Config, takeLease bool, hostID string) (func(), error) {
+	unlock, err := provider.LockData(ctx, cfg, takeLease, hostID)
+	if err != nil {
+		return nil, leaseUsage(err)
+	}
+	return unlock, nil
+}
+
+// leaseUsage makes a data directory in use or leased to another host a
+// usage error (exit 2): nothing was done, and the message says what to do.
+func leaseUsage(err error) error {
+	if errors.Is(err, provider.ErrInUse) || errors.Is(err, homelock.ErrLeased) {
+		return usageError{err}
+	}
+	return err
 }

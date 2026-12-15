@@ -40,6 +40,12 @@ type Options struct {
 	// LockWait is how long an identity another process holds is waited for
 	// at start.
 	LockWait time.Duration
+	// TakeLease moves the leases of the gateway's identities to this host,
+	// once, after nothing on the host that held them uses them; HostID is
+	// this host's identity for the leases, for a host with no lasting
+	// identity of its own (a container). See bcommon homelock.
+	TakeLease bool
+	HostID    string
 	// S3 also serves the S3 face at the configuration's `listen`. Without
 	// it the program is the gateway's only reader; the metrics and profile
 	// listeners are served as configured either way.
@@ -61,7 +67,7 @@ func Open(ctx context.Context, path string, o Options) (*Gateway, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := s3d.New(ctx, cfg, s3d.Options{Logf: o.Logf, LockWait: o.LockWait, NoListen: !o.S3})
+	s, err := s3d.New(ctx, cfg, s3d.Options{Logf: o.Logf, LockWait: o.LockWait, TakeLease: o.TakeLease, HostID: o.HostID, NoListen: !o.S3})
 	if err != nil {
 		return nil, err
 	}

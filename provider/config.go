@@ -28,6 +28,10 @@ type Config struct {
 	// Data is the data directory: the wallet, the state, the store, the
 	// payment ledger. Absolute.
 	Data string `json:"data"`
+	// HostID is this host's identity for the data directory's lease, for a
+	// host with no lasting identity of its own (a container): a value that
+	// stays the same across restarts. Empty uses what the system reports.
+	HostID string `json:"host_id,omitempty"`
 	// Listen is the address the routes are served on; TLSCert and TLSKey,
 	// when both set, serve them over TLS (otherwise a TLS proxy in front
 	// terminates it).

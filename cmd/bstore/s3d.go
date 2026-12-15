@@ -13,6 +13,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/lightwebinc/bcommon/bwallet"
+	"github.com/lightwebinc/bcommon/homelock"
 
 	"github.com/lightwebinc/bcommon/chaincfg"
 	"github.com/lightwebinc/bstore/internal/publish"
@@ -101,6 +103,21 @@ func cmdS3D(ctx context.Context, g *global, args []string) error {
 		if !slices.Contains(cfg.Identities, *ident) {
 			return usage("%s needs -identity, one of %s", cmd, strings.Join(cfg.Identities, ", "))
 		}
+		if cmd != "address" {
+			// fund and rescan write the identity's pool: taken first, so
+			// a running gateway or another fund is refused, not raced.
+			unlock, err := publish.LockDir(ctx, cfg.IdentityDir(*ident), g.takeLease, g.hostID)
+			if errors.Is(err, publish.ErrInUse) {
+				return usage("%v: one process at a time uses an identity; stop the gateway (bstore s3d run) to fund it", err)
+			}
+			if errors.Is(err, homelock.ErrLeased) {
+				return usage("%v", err)
+			}
+			if err != nil {
+				return err
+			}
+			defer unlock()
+		}
 		w, err := bwallet.Open(publish.WalletDir(cfg.IdentityDir(*ident)), publish.Profile)
 		if err != nil {
 			return fmt.Errorf("wallet (bstore s3d init creates it): %w", err)
@@ -173,7 +190,10 @@ func cmdS3D(ctx context.Context, g *global, args []string) error {
 	}
 	// A command holding an identity (bstore holds against a stopped
 	// gateway) is waited for, not raced: the gateway starts once it ends.
-	s, err := s3d.New(ctx, cfg, s3d.Options{LockWait: 10 * time.Minute})
+	s, err := s3d.New(ctx, cfg, s3d.Options{LockWait: 10 * time.Minute, TakeLease: g.takeLease, HostID: g.hostID})
+	if errors.Is(err, homelock.ErrLeased) {
+		return usage("%v", err)
+	}
 	if err != nil {
 		return err
 	}
