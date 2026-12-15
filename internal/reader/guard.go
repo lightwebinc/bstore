@@ -11,10 +11,6 @@ import (
 	"github.com/lightwebinc/bcommon/resolve"
 )
 
-// discardOnly is the IPv6 discard prefix (RFC 6666), refused beside what
-// resolve.IsPublic refuses at the pinned bcommon; it goes when the pin has it.
-var discardOnly = netip.MustParsePrefix("100::/64")
-
 // PublicOnly is a net.Dialer's Control for every connection to an advertised
 // URL. It runs once for each address a connection is tried to, after name
 // resolution and before the connect, so it judges the address the socket
@@ -25,7 +21,7 @@ func PublicOnly(_, address string, _ syscall.RawConn) error {
 	if err != nil {
 		return fmt.Errorf("%w: %q", resolve.ErrNotPublic, address)
 	}
-	if a := ap.Addr().Unmap(); !resolve.IsPublic(a) || discardOnly.Contains(a.WithZone("")) {
+	if a := ap.Addr().Unmap(); !resolve.IsPublic(a) {
 		return fmt.Errorf("%w: %s", resolve.ErrNotPublic, ap.Addr())
 	}
 	return nil
