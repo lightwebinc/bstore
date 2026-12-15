@@ -68,22 +68,3 @@ func TestFetchTransportChecksAtDial(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 }
-
-// The rule itself, on the addresses the dialer hands it.
-func TestPublicOnly(t *testing.T) {
-	for _, a := range notPublicAddrs {
-		if err := PublicOnly("tcp", net.JoinHostPort(a, "443"), nil); !errors.Is(err, resolve.ErrNotPublic) {
-			t.Errorf("%s: %v, want %v", a, err, resolve.ErrNotPublic)
-		}
-	}
-	for _, a := range []string{"8.8.8.8", "2606:4700:4700::1111", "::ffff:93.184.216.34"} {
-		if err := PublicOnly("tcp", net.JoinHostPort(a, "443"), nil); err != nil {
-			t.Errorf("%s: %v", a, err)
-		}
-	}
-	for _, a := range []string{"", "localhost:443", "8.8.8.8"} {
-		if err := PublicOnly("tcp", a, nil); !errors.Is(err, resolve.ErrNotPublic) {
-			t.Errorf("%q: %v, want %v", a, err, resolve.ErrNotPublic)
-		}
-	}
-}

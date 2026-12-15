@@ -24,7 +24,6 @@ import (
 	"github.com/lightwebinc/bstore/internal/anchor"
 	"github.com/lightwebinc/bstore/internal/publish"
 	"github.com/lightwebinc/bstore/internal/reader"
-	"github.com/lightwebinc/bstore/internal/s3d"
 	"github.com/lightwebinc/bstore/storerec"
 )
 
@@ -321,7 +320,7 @@ func certPool(path string) (*x509.CertPool, error) {
 func fetchTransport(pool *x509.CertPool, private bool) *http.Transport {
 	d := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
 	if !private {
-		d.Control = s3d.PublicOnly
+		d.Control = reader.PublicOnly
 	}
 	return &http.Transport{DialContext: d.DialContext, TLSClientConfig: &tls.Config{RootCAs: pool},
 		MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: time.Minute}

@@ -419,7 +419,7 @@ func (r *Reader) get(ctx context.Context, url string, limit uint64) ([]byte, err
 	}
 	hc := r.Fetch
 	if hc == nil {
-		hc = http.DefaultClient
+		hc = defaultFetch
 	}
 	res, err := hc.Do(req)
 	if err != nil {

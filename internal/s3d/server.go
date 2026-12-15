@@ -18,18 +18,15 @@ import (
 	"net"
 	"net/http"
 	"net/http/pprof"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/lightwebinc/bcommon/acceptance"
-	"github.com/lightwebinc/bcommon/resolve"
 
 	"github.com/lightwebinc/bcommon/chaincfg"
 	"github.com/lightwebinc/bstore/internal/publish"
@@ -246,31 +243,11 @@ func certPool(path string) (*x509.CertPool, error) {
 func fetchTransport(pool *x509.CertPool, private bool) *http.Transport {
 	d := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
 	if !private {
-		d.Control = PublicOnly
+		d.Control = reader.PublicOnly
 	}
 	return &http.Transport{DialContext: d.DialContext, TLSClientConfig: &tls.Config{RootCAs: pool},
 		MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second,
 		ResponseHeaderTimeout: 15 * time.Second}
-}
-
-// discardOnly is the IPv6 discard prefix (RFC 6666), refused beside what
-// resolve.IsPublic refuses at the pinned bcommon; it goes when the pin has it.
-var discardOnly = netip.MustParsePrefix("100::/64")
-
-// PublicOnly is a net.Dialer's Control for every connection to an advertised
-// URL. It runs once for each address a connection is tried to, after name
-// resolution and before the connect, so it judges the address the socket
-// will reach and not the name: a name that passes a check and then resolves
-// to an inside address is still refused. The rule is resolve.IsPublic.
-func PublicOnly(_, address string, _ syscall.RawConn) error {
-	ap, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return fmt.Errorf("%w: %q", resolve.ErrNotPublic, address)
-	}
-	if a := ap.Addr().Unmap(); !resolve.IsPublic(a) || discardOnly.Contains(a.WithZone("")) {
-		return fmt.Errorf("%w: %s", resolve.ErrNotPublic, ap.Addr())
-	}
-	return nil
 }
 
 // Identity is an identity's key, 66 hex digits.
