@@ -1,2 +1,21 @@
+# Code that moves money (builds or signs a spend, or decides who is paid)
+# is reviewed by the second owner; the last matching line decides.
 # Every change is reviewed by the maintainer.
 * @jefflightweb
+
+/internal/publish/settle.go @lightweb-inc
+/internal/publish/fastremit.go @lightweb-inc
+/internal/publish/race.go @lightweb-inc
+/internal/publish/hold.go @lightweb-inc
+/internal/publish/paycoins.go @lightweb-inc
+/internal/publish/auth.go @lightweb-inc
+/internal/publish/merge.go @lightweb-inc
+/internal/publish/sweep.go @lightweb-inc
+/provider/settle.go @lightweb-inc
+/provider/pay.go @lightweb-inc
+/provider/accept.go @lightweb-inc
+/provider/ledger.go @lightweb-inc
+/provider/renew.go @lightweb-inc
+/provider/nottaken.go @lightweb-inc
+/storerec/settle.go @lightweb-inc
+/cmd/bstore/payee.go @lightweb-inc
