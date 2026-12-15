@@ -3,7 +3,17 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
-## Unreleased
+## 0.47.2 - 2026-12-15
+
+### Changed
+
+- bcommon v0.51.0 (from v0.50.0). Its `resolve.IsPublic` also counts as
+  not public the IPv6 discard prefix (`100::/64`), the dummy prefix
+  (`100:0:0:1::/64`), IPv4-compatible (`::/96`) and IPv4-translated
+  (`::ffff:0:0:0/96`) addresses, benchmarking (`2001:2::/48`), ORCHID
+  (`2001:10::/28`), the second documentation prefix (`3fff::/20`) and
+  segment routing SIDs (`5f00::/16`), so the client and the gateway refuse
+  an advertised URL at any of them.
 
 ### Fixed
 
@@ -22,6 +32,10 @@ until 1.0, a minor release may change the configuration.
   follow no redirect, and the one that reaches advertised URLs refuses an
   address that is not public. The commands always set their clients, so
   nothing they do changes.
+
+## 0.47.1 - 2026-12-14
+
+Go 1.27.5; no other change.
 
 ## 0.47.0 - 2026-12-09
 
