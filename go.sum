@@ -34,8 +34,8 @@ github.com/aws/aws-sdk-go-v2/service/ssooidc v1.45.0 h1:Vy4f4nhStpwE8FCZnmVCMCm2
 github.com/aws/aws-sdk-go-v2/service/ssooidc v1.45.0/go.mod h1:H7XpUqEFHODiav2t7BDGFtoeuPmJzKR7Ee7DtfRt6+s=
 github.com/aws/aws-sdk-go-v2/service/sts v1.56.1 h1:qPglvwzK4FOvCm8sZGNJboohdZEbTS3lv3mWisny6xA=
 github.com/aws/aws-sdk-go-v2/service/sts v1.56.1/go.mod h1:4ahSZmLh0i3JnZlNIe8n6JyJTul+3aHLvXvi8MHspVQ=
-github.com/aws/smithy-go v1.29.0 h1:Ab/tU0YZ/n8dgnbV9LOit9rB1HXhL8/yNVt4akZLasc=
-github.com/aws/smithy-go v1.29.0/go.mod h1:YE2RhdIuDbA5E5bTdciG9KrW3+TiEONeUWCqxX9i1Fc=
+github.com/aws/smithy-go v1.30.0 h1:D9Simm8hcDgzOd7Ai/IQxv3AUCEgFq6Ntfch56WNbOk=
+github.com/aws/smithy-go v1.30.0/go.mod h1:YE2RhdIuDbA5E5bTdciG9KrW3+TiEONeUWCqxX9i1Fc=
 github.com/bitcoin-sv/bdk/module/gobdk v1.4.0 h1:NwABnY142sn8c8k9mXMVuzQ4/cMtfO/MIBNTOG/8G7E=
 github.com/bitcoin-sv/bdk/module/gobdk v1.4.0/go.mod h1:4+9yqcRvP0pKh5YqyPrq56SaRIdpLd9aE2wrj6AnG9E=
 github.com/bsv-blockchain/go-sdk v1.7.11 h1:BxOEFc4xr3I7UrNFJS6JsHJrDlLQxyEbuV3mzNEPYOk=
@@ -46,8 +46,8 @@ github.com/klauspost/cpuid/v2 v2.2.9 h1:66ze0taIn2H33fBvCkXuv9BmCwDfafmiIVpKV9kK
 github.com/klauspost/cpuid/v2 v2.2.9/go.mod h1:rqkxqrZ1EhYM9G+hXH7YdowN5R5RGN6NK4QwQ3WMXF8=
 github.com/lightwebinc/bcommon v0.50.0 h1:cN2n27J1tjwi1ptI8vAF/Iub8qFt5Yykt7B+/KXGwQQ=
 github.com/lightwebinc/bcommon v0.50.0/go.mod h1:yAJo9Ad9sCQH/e3sgNYaGtjo0hmSiO2c2EITvLB5W9w=
-github.com/lightwebinc/bcommon/devkit v0.2.3 h1:AJkWA98evtwNWlnq5IOACa5Rlyqudvudr9qGIogJ/mE=
-github.com/lightwebinc/bcommon/devkit v0.2.3/go.mod h1:Ria1zGxn4Nrj/9XqqWjje8DYB0OcJ51B8AtCAcIfJ1g=
+github.com/lightwebinc/bcommon/devkit v0.2.4 h1:1pRsmMwbhiQhHPPaCfphQMeAIaS3vKhzONHq8btKWzo=
+github.com/lightwebinc/bcommon/devkit v0.2.4/go.mod h1:O92fAJZBFS9+Xd+fP+fbuhP9Uo0TcL8p3yrd+8ONh9U=
 github.com/minio/crc64nvme v1.1.1 h1:8dwx/Pz49suywbO+auHCBpCtlW1OfpcLN7wYgVR6wAI=
 github.com/minio/crc64nvme v1.1.1/go.mod h1:eVfm2fAzLlxMdUGc0EEBGSMmPwmXD5XiNRpnu9J3bvg=
 github.com/mrz1836/go-whatsonchain v1.4.0 h1:dUIQB8F8gwim8fUjdjdq6eSJ/ii0XAFVG32KEEyIUMc=

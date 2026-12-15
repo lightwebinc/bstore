@@ -7,10 +7,10 @@ require (
 	github.com/aws/aws-sdk-go-v2/config v1.33.30
 	github.com/aws/aws-sdk-go-v2/feature/s3/manager v1.23.38
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1
-	github.com/aws/smithy-go v1.29.0
+	github.com/aws/smithy-go v1.30.0
 	github.com/bsv-blockchain/go-sdk v1.7.11
 	github.com/lightwebinc/bcommon v0.50.0
-	github.com/lightwebinc/bcommon/devkit v0.2.3
+	github.com/lightwebinc/bcommon/devkit v0.2.4
 	github.com/minio/crc64nvme v1.1.1
 )
 
