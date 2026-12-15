@@ -3,7 +3,16 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
-## Unreleased
+## 0.48.0 - 2026-12-15
+
+### Upgrading
+
+- A home, gateway identity or provider data directory used from a
+  container needs a host id that stays the same across restarts
+  (`BSTORE_HOST_ID`, or `host_id` in the provider configuration) before
+  the upgrade, then one command with `-take-lease`: a container made again
+  has a new host name and no machine identity, so the lease refuses it
+  otherwise.
 
 ### Added
 
