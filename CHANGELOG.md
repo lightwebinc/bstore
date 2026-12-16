@@ -3,7 +3,7 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
-## Unreleased
+## 0.48.1 - 2026-12-16
 
 ### Fixed
 
