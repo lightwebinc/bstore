@@ -3,6 +3,21 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## Unreleased
+
+### Fixed
+
+- A read of an object no one advertises asked every overlay host for its
+  advertisers again, on every read: the reader kept only lists with an
+  advertiser. Under load this was most of a gateway's CPU, in connect(),
+  and left thousands of sockets in TIME_WAIT. An empty answer is now kept
+  for 5 seconds (a list with advertisers still 30), and an empty list left
+  by a host that did not answer for 1 second, so an engine that is down is
+  asked again soon. Reads of a root not cached share one lookup.
+- Clients that ask overlay hosts keep up to 64 idle connections to each
+  host (was 8 or 16), so concurrent asks reuse connections instead of
+  dialing and closing one per ask.
+
 ## 0.48.1 - 2026-12-16
 
 ### Fixed

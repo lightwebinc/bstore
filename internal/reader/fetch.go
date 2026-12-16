@@ -51,11 +51,64 @@ func (r *Reader) Sources(ctx context.Context, bucket string, root [32]byte) []So
 // advertisement whose proof could not be checked is left out and the
 // ErrHeaders error comes back beside what was found, so a blob no source
 // serves names it. A list a failure shortened is not kept.
+//
+// One root is asked of the hosts once at a time: reads of a root that is
+// not cached wait for the lookup already asking, instead of each asking
+// every host. The lookup runs apart from the caller's context, so a reader
+// that gives up does not fail the others waiting on it.
 func (r *Reader) sources(ctx context.Context, bucket string, root [32]byte) ([]Source, error) {
 	if s, ok := r.ads.get(root, r.now()); ok {
 		return s, nil
 	}
+	r.adMu.Lock()
+	if s, ok := r.ads.get(root, r.now()); ok {
+		r.adMu.Unlock()
+		return s, nil
+	}
+	c, asking := r.adAsk[root]
+	if !asking {
+		if r.adAsk == nil {
+			r.adAsk = map[[32]byte]*adLookup{}
+		}
+		c = &adLookup{done: make(chan struct{})}
+		r.adAsk[root] = c
+		go func() {
+			lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), adLookupTimeout)
+			defer cancel()
+			c.src, c.err = r.lookupSources(lctx, bucket, root)
+			r.adMu.Lock()
+			delete(r.adAsk, root)
+			r.adMu.Unlock()
+			close(c.done)
+		}()
+	}
+	r.adMu.Unlock()
+	select {
+	case <-c.done:
+		return c.src, c.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// adLookup is one lookup of a root's advertisers, shared by the reads that
+// wait on it.
+type adLookup struct {
+	done chan struct{}
+	src  []Source
+	err  error
+}
+
+// adLookupTimeout bounds a shared lookup that no caller's context bounds.
+const adLookupTimeout = 2 * time.Minute
+
+// lookupSources asks every host for root's advertisers and caches the
+// answer: a list with advertisers for adTTL; an empty list every host
+// answered for adEmptyTTL; an empty list where a host did not answer for
+// adFailTTL, so an engine that is down is asked again soon.
+func (r *Reader) lookupSources(ctx context.Context, bucket string, root [32]byte) ([]Source, error) {
 	var headers error
+	failed := 0
 	best := map[string]Source{}
 	for _, h := range r.Hosts {
 		after := ""
@@ -63,6 +116,7 @@ func (r *Reader) sources(ctx context.Context, bucket string, root [32]byte) ([]S
 			a, err := r.ask(ctx, h, map[string]string{"bucket": bucket, "root": hex.EncodeToString(root[:]), "after": after})
 			if err != nil {
 				r.logf("%v", &hostError{h, fmt.Errorf("ads: %w", err)})
+				failed++
 				break
 			}
 			last := ""
@@ -109,7 +163,15 @@ func (r *Reader) sources(ctx context.Context, bucket string, root [32]byte) ([]S
 		r.logf("advertisements of %x: %v", root[:6], headers)
 		return out, headers
 	}
-	r.ads.put(root, out, r.now())
+	ttl := adTTL
+	switch {
+	case len(out) > 0:
+	case failed > 0:
+		ttl = adFailTTL
+	default:
+		ttl = adEmptyTTL
+	}
+	r.ads.put(root, out, ttl, r.now())
 	return out, nil
 }
 
@@ -577,28 +639,38 @@ type adCache struct {
 
 type adEntry struct {
 	at  time.Time
+	ttl time.Duration
 	src []Source
 }
 
-const adTTL = 30 * time.Second
+// How long a root's advertisers are kept. An empty answer is kept too, for
+// much less: without it every read of an object no one advertises asked
+// every host again. Kept short, a new advertisement is seen within
+// adEmptyTTL; an empty answer from a host that did not answer is an outage,
+// not an answer, and is kept for adFailTTL only.
+const (
+	adTTL      = 30 * time.Second
+	adEmptyTTL = 5 * time.Second
+	adFailTTL  = time.Second
+)
 
 func (c *adCache) get(root [32]byte, now time.Time) ([]Source, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	e, ok := c.m[root]
-	if !ok || now.Sub(e.at) > adTTL || len(e.src) == 0 {
+	if !ok || now.Sub(e.at) > e.ttl {
 		return nil, false
 	}
 	return e.src, true
 }
 
-func (c *adCache) put(root [32]byte, s []Source, now time.Time) {
+func (c *adCache) put(root [32]byte, s []Source, ttl time.Duration, now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.m == nil || len(c.m) >= 4096 {
 		c.m = map[[32]byte]adEntry{}
 	}
-	c.m[root] = adEntry{now, s}
+	c.m[root] = adEntry{now, ttl, s}
 }
 
 // Forget drops a root's cached sources.
