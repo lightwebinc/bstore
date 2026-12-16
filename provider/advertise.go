@@ -492,6 +492,9 @@ func (p *Provider) publishDue(ctx context.Context) {
 				_, err = f.Submit(ctx, o.Topic, beef)
 				p.metrics.timed("bstore_provider_publish_seconds", at, "host="+o.Host)
 			}
+			if err == nil && p.opts.OnAdvertised != nil {
+				advertisedRoots(beef, p.opts.OnAdvertised)
+			}
 			amu.Lock()
 			answers[row{o.Host, o.Topic, o.Txid}] = err
 			amu.Unlock()
@@ -533,6 +536,23 @@ func (p *Provider) publishDue(ctx context.Context) {
 }
 
 var errNoHost = errors.New("no such host configured")
+
+// advertisedRoots tells on the root of every advertisement output of the
+// transaction beef carries.
+func advertisedRoots(beef []byte, on func([32]byte)) {
+	tx, err := transaction.NewTransactionFromBEEF(beef)
+	if err != nil {
+		return
+	}
+	for _, o := range tx.Outputs {
+		if o == nil || o.LockingScript == nil {
+			continue
+		}
+		if ad, err := storerec.DecodeAdvertisement(*o.LockingScript); err == nil {
+			on(ad.Hash)
+		}
+	}
+}
 
 func (p *Provider) facadeFor(host string) *publish.Facade {
 	for _, f := range p.hosts {

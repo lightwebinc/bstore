@@ -30,14 +30,27 @@ type adHost struct {
 	mode  atomic.Value // "empty", "ad", "fail"
 	ad    []byte       // the BEEF of one advertisement
 	delay time.Duration
+	// A gated host tells arrived of each question and answers it once
+	// gate gives it a turn.
+	gated   bool
+	arrived chan struct{}
+	gate    chan struct{}
 }
 
 func newAdHost(t *testing.T, ad []byte, delay time.Duration, state func(net.Conn, http.ConnState)) *adHost {
+	return newHost(t, ad, delay, state, false)
+}
+
+func newHost(t *testing.T, ad []byte, delay time.Duration, state func(net.Conn, http.ConnState), gated bool) *adHost {
 	t.Helper()
-	h := &adHost{ad: ad, delay: delay}
+	h := &adHost{ad: ad, delay: delay, gated: gated, arrived: make(chan struct{}, 64), gate: make(chan struct{}, 64)}
 	h.mode.Store("empty")
 	h.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		h.asked.Add(1)
+		if h.gated {
+			h.arrived <- struct{}{}
+			<-h.gate
+		}
 		time.Sleep(h.delay)
 		var outputs []map[string]any
 		switch h.mode.Load() {
@@ -154,16 +167,25 @@ func TestFailedLookupCachedBriefly(t *testing.T) {
 // Reads of a root not cached share one lookup: the hosts are asked once,
 // not once a read.
 func TestConcurrentReadsShareALookup(t *testing.T) {
-	h := newAdHost(t, nil, 50*time.Millisecond, nil)
+	h := newHost(t, nil, 0, nil, true)
 	r := &Reader{Hosts: []string{h.srv.URL}}
 	var wg sync.WaitGroup
-	for i := 0; i < 64; i++ {
+	read := func(root [32]byte) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r.Sources(context.Background(), "b", [32]byte{11})
+			r.Sources(context.Background(), "b", root)
 		}()
 	}
+	// The first read's lookup is at the host, held there; every read after
+	// it either waits on that lookup or, once it is let go, is answered
+	// from the cache. No timing decides which.
+	read([32]byte{11})
+	<-h.arrived
+	for i := 0; i < 63; i++ {
+		read([32]byte{11})
+	}
+	h.gate <- struct{}{}
 	wg.Wait()
 	if n := h.asked.Load(); n != 1 {
 		t.Fatalf("64 reads at once asked %d time(s), want 1", n)
@@ -174,6 +196,8 @@ func TestConcurrentReadsShareALookup(t *testing.T) {
 	if _, err := r.sources(ctx, "b", [32]byte{12}); err == nil {
 		t.Fatal("a canceled read returned no error")
 	}
+	<-h.arrived
+	h.gate <- struct{}{}
 	// The lookup it began goes on, and the next read is answered by it.
 	r.Sources(context.Background(), "b", [32]byte{12})
 	if n := h.asked.Load(); n != 2 {
@@ -210,4 +234,89 @@ func TestAsksReuseConnections(t *testing.T) {
 		t.Fatalf("%d waves of %d asks dialed %d connections, want about %d", waves, inFlight, n, inFlight)
 	}
 	t.Logf("%d asks dialed %d connection(s)", waves*inFlight, dialed.Load())
+}
+
+// Forget drops a cached empty answer, and a lookup that was asking when
+// Forget ran answers its waiters but caches nothing: what it found may
+// predate the advertisement Forget was told of. The next read asks again.
+func TestForgetDropsAStaleLookup(t *testing.T) {
+	h := newHost(t, nil, 0, nil, true)
+	r := &Reader{Hosts: []string{h.srv.URL}}
+	root := [32]byte{13}
+	ctx := context.Background()
+
+	go func() { <-h.arrived; h.gate <- struct{}{} }()
+	r.Sources(ctx, "b", root)
+	if _, ok := r.ads.get(root, time.Now()); !ok {
+		t.Fatal("the empty answer was not cached")
+	}
+	r.Forget(root)
+	if _, ok := r.ads.get(root, time.Now()); ok {
+		t.Fatal("Forget left the empty answer cached")
+	}
+
+	// A lookup in flight when Forget runs finishes late, and is not kept.
+	done := make(chan struct{})
+	go func() { r.Sources(ctx, "b", root); close(done) }()
+	<-h.arrived
+	r.Forget(root)
+	h.gate <- struct{}{}
+	<-done
+	if _, ok := r.ads.get(root, time.Now()); ok {
+		t.Fatal("a lookup Forget overtook cached its answer")
+	}
+	go func() { <-h.arrived; h.gate <- struct{}{} }()
+	r.Sources(ctx, "b", root)
+	if n := h.asked.Load(); n != 3 {
+		t.Fatalf("asked %d time(s), want 3: the next read after Forget asks again", n)
+	}
+	if _, ok := r.ads.get(root, time.Now()); !ok {
+		t.Fatal("a lookup begun after Forget was not cached")
+	}
+}
+
+// Empty answers never push out lists with advertisers: a scan over more
+// roots than the cache holds, none advertised, leaves the advertised ones
+// served from the cache. A full side drops what expired before anything
+// else.
+func TestEmptyAnswersDoNotEvictAdvertisers(t *testing.T) {
+	var c adCache
+	now := time.Unix(1_800_000_000, 0)
+	found := []Source{{Advertiser: "a"}}
+	live := [32]byte{0xff, 1}
+	c.put(live, found, adTTL, now)
+	for i := 0; i < 3*adCacheMax; i++ {
+		var k [32]byte
+		k[0], k[1], k[31] = byte(i), byte(i>>8), 1
+		c.put(k, nil, adEmptyTTL, now)
+	}
+	if s, ok := c.get(live, now); !ok || len(s) != 1 {
+		t.Fatalf("after %d empty answers the advertised root is (%v, %v), want cached", 3*adCacheMax, s, ok)
+	}
+	if len(c.empty) > adCacheMax || len(c.m) != 1 {
+		t.Fatalf("sides hold %d empty and %d found, want at most %d and 1", len(c.empty), len(c.m), adCacheMax)
+	}
+
+	// The found side full of expired lists and one live: the next put
+	// drops the expired and keeps the live one.
+	var d adCache
+	for i := 0; i < adCacheMax-1; i++ {
+		var k [32]byte
+		k[0], k[1], k[31] = byte(i), byte(i>>8), 1
+		d.put(k, found, adTTL, now.Add(-time.Hour))
+	}
+	d.put(live, found, adTTL, now)
+	d.put([32]byte{0xfe}, found, adTTL, now)
+	if _, ok := d.get(live, now); !ok || len(d.m) != 2 {
+		t.Fatalf("live root cached %v, %d lists kept, want true and 2", ok, len(d.m))
+	}
+
+	// A root moves between the sides as its answer changes.
+	d.put(live, nil, adEmptyTTL, now)
+	if _, ok := d.m[live]; ok {
+		t.Fatal("an empty answer left the old list on the found side")
+	}
+	if s, ok := d.get(live, now); !ok || len(s) != 0 {
+		t.Fatalf("got (%v, %v), want the empty answer", s, ok)
+	}
 }

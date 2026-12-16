@@ -169,7 +169,8 @@ func New(ctx context.Context, cfg *Config, opts Options) (*Server, error) {
 		if err != nil {
 			return nil, fmt.Errorf("local provider: %w", err)
 		}
-		if s.local, err = provider.New(ctx, pc, provider.Options{TakeLease: opts.TakeLease, HostID: opts.HostID}); err != nil {
+		if s.local, err = provider.New(ctx, pc, provider.Options{TakeLease: opts.TakeLease, HostID: opts.HostID,
+			OnAdvertised: s.reader.Forget}); err != nil {
 			return nil, fmt.Errorf("local provider: %w", err)
 		}
 		if err := s.local.Start(ctx); err != nil {

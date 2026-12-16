@@ -653,6 +653,12 @@ func (s *Server) publishPut(ctx context.Context, a *Auth, b *bucket, key, ct str
 }
 
 func (s *Server) afterPublish(b *bucket, rec *publish.Receipt, err error) (*publish.Receipt, *s3Error) {
+	if rec != nil && rec.Entry != nil && rec.Entry.Kind == storerec.KindPut && s.reader != nil {
+		// A read of the root before this put (a HEAD, a GET of the same
+		// bytes under another key) may have cached that no one advertises
+		// it; its providers advertise it now.
+		s.reader.Forget(rec.Entry.Root)
+	}
 	if rec != nil {
 		if aerr := s.st.add(rec.Entry, rec.Record, rec.C); aerr != nil {
 			s.opts.Logf("s3d: pending entry %s: %v", rec.Txid, aerr)
