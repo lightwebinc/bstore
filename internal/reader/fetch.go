@@ -51,11 +51,75 @@ func (r *Reader) Sources(ctx context.Context, bucket string, root [32]byte) []So
 // advertisement whose proof could not be checked is left out and the
 // ErrHeaders error comes back beside what was found, so a blob no source
 // serves names it. A list a failure shortened is not kept.
+//
+// One root is asked of the hosts once at a time: reads of a root that is
+// not cached wait for the lookup already asking, instead of each asking
+// every host. The lookup runs apart from the caller's context, so a reader
+// that gives up does not fail the others waiting on it.
 func (r *Reader) sources(ctx context.Context, bucket string, root [32]byte) ([]Source, error) {
 	if s, ok := r.ads.get(root, r.now()); ok {
 		return s, nil
 	}
+	r.adMu.Lock()
+	if s, ok := r.ads.get(root, r.now()); ok {
+		r.adMu.Unlock()
+		return s, nil
+	}
+	c, asking := r.adAsk[root]
+	if !asking {
+		if r.adAsk == nil {
+			r.adAsk = map[[32]byte]*adLookup{}
+		}
+		c = &adLookup{done: make(chan struct{})}
+		r.adAsk[root] = c
+		go func() {
+			lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), adLookupTimeout)
+			defer cancel()
+			src, ttl, err := r.lookupSources(lctx, bucket, root)
+			r.adMu.Lock()
+			// A lookup Forget overtook began before what Forget was told of,
+			// so its answer may be stale: it answers the reads that waited on
+			// it and is not kept.
+			if !c.stale {
+				delete(r.adAsk, root)
+				if ttl > 0 {
+					r.ads.put(root, src, ttl, r.now())
+				}
+			}
+			c.src, c.err = src, err
+			r.adMu.Unlock()
+			close(c.done)
+		}()
+	}
+	r.adMu.Unlock()
+	select {
+	case <-c.done:
+		return c.src, c.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// adLookup is one lookup of a root's advertisers, shared by the reads that
+// wait on it.
+type adLookup struct {
+	done  chan struct{}
+	src   []Source
+	err   error
+	stale bool // Forget ran while it asked
+}
+
+// adLookupTimeout bounds a shared lookup that no caller's context bounds.
+const adLookupTimeout = 2 * time.Minute
+
+// lookupSources asks every host for root's advertisers, and says how long
+// the answer may be kept: a list with advertisers adTTL; an empty list
+// every host answered adEmptyTTL; an empty list where a host did not answer
+// adFailTTL, so an engine that is down is asked again soon; a list the
+// header source shortened not at all (0).
+func (r *Reader) lookupSources(ctx context.Context, bucket string, root [32]byte) ([]Source, time.Duration, error) {
 	var headers error
+	failed := 0
 	best := map[string]Source{}
 	for _, h := range r.Hosts {
 		after := ""
@@ -63,6 +127,7 @@ func (r *Reader) sources(ctx context.Context, bucket string, root [32]byte) ([]S
 			a, err := r.ask(ctx, h, map[string]string{"bucket": bucket, "root": hex.EncodeToString(root[:]), "after": after})
 			if err != nil {
 				r.logf("%v", &hostError{h, fmt.Errorf("ads: %w", err)})
+				failed++
 				break
 			}
 			last := ""
@@ -107,10 +172,17 @@ func (r *Reader) sources(ctx context.Context, bucket string, root [32]byte) ([]S
 	})
 	if headers != nil {
 		r.logf("advertisements of %x: %v", root[:6], headers)
-		return out, headers
+		return out, 0, headers
 	}
-	r.ads.put(root, out, r.now())
-	return out, nil
+	ttl := adTTL
+	switch {
+	case len(out) > 0:
+	case failed > 0:
+		ttl = adFailTTL
+	default:
+		ttl = adEmptyTTL
+	}
+	return out, ttl, nil
 }
 
 // Local is a reader's own copy of closures, tried before any advertiser.
@@ -569,43 +641,102 @@ func (o *Object) WriteRange(ctx context.Context, w io.Writer, off, n uint64) err
 // writes.
 var ReadAhead = 2
 
-// adCache keeps a root's sources for a short while.
+// adCache keeps a root's sources for a short while. Lists with
+// advertisers and empty lists are kept apart, each bounded: a scan over
+// many roots no one advertises fills only the empty side, and never pushes
+// out the lists reads are served from.
 type adCache struct {
-	mu sync.RWMutex
-	m  map[[32]byte]adEntry
+	mu    sync.RWMutex
+	m     map[[32]byte]adEntry // lists with advertisers
+	empty map[[32]byte]adEntry // empty lists
 }
 
 type adEntry struct {
 	at  time.Time
+	ttl time.Duration
 	src []Source
 }
 
-const adTTL = 30 * time.Second
+// How long a root's advertisers are kept. An empty answer is kept too, for
+// much less: without it every read of an object no one advertises asked
+// every host again. Kept short, a new advertisement is seen within
+// adEmptyTTL; an empty answer from a host that did not answer is an outage,
+// not an answer, and is kept for adFailTTL only.
+const (
+	adTTL      = 30 * time.Second
+	adEmptyTTL = 5 * time.Second
+	adFailTTL  = time.Second
+)
+
+// adCacheMax bounds each side of the cache.
+const adCacheMax = 4096
 
 func (c *adCache) get(root [32]byte, now time.Time) ([]Source, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	e, ok := c.m[root]
-	if !ok || now.Sub(e.at) > adTTL || len(e.src) == 0 {
+	if !ok {
+		e, ok = c.empty[root]
+	}
+	if !ok || now.Sub(e.at) > e.ttl {
 		return nil, false
 	}
 	return e.src, true
 }
 
-func (c *adCache) put(root [32]byte, s []Source, now time.Time) {
+func (c *adCache) put(root [32]byte, s []Source, ttl time.Duration, now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.m == nil || len(c.m) >= 4096 {
-		c.m = map[[32]byte]adEntry{}
+	to, other := &c.m, &c.empty
+	if len(s) == 0 {
+		to, other = &c.empty, &c.m
 	}
-	c.m[root] = adEntry{now, s}
+	delete(*other, root)
+	*to = room(*to, root, now)
+	(*to)[root] = adEntry{now, ttl, s}
 }
 
-// Forget drops a root's cached sources.
+// room makes room in m for root: when m is full it drops the entries that
+// expired, and when that leaves it still mostly full, everything, so a full
+// map of live entries costs one sweep, not one on every put.
+func room(m map[[32]byte]adEntry, root [32]byte, now time.Time) map[[32]byte]adEntry {
+	if m == nil {
+		return map[[32]byte]adEntry{}
+	}
+	if _, ok := m[root]; ok || len(m) < adCacheMax {
+		return m
+	}
+	for k, e := range m {
+		if now.Sub(e.at) > e.ttl {
+			delete(m, k)
+		}
+	}
+	if len(m) > adCacheMax*3/4 {
+		return map[[32]byte]adEntry{}
+	}
+	return m
+}
+
+func (c *adCache) forget(root [32]byte) {
+	c.mu.Lock()
+	delete(c.m, root)
+	delete(c.empty, root)
+	c.mu.Unlock()
+}
+
+// Forget drops a root's cached sources, and keeps a lookup of it already
+// asking from caching what it finds: the next read asks the hosts again.
+// Whoever learns that a root's advertisers changed (an advertisement this
+// process published, a renewal) tells the reader, so an empty answer kept
+// from before is not served for its adEmptyTTL.
 func (r *Reader) Forget(root [32]byte) {
-	r.ads.mu.Lock()
-	delete(r.ads.m, root)
-	r.ads.mu.Unlock()
+	r.adMu.Lock()
+	if c, ok := r.adAsk[root]; ok {
+		c.stale = true
+		delete(r.adAsk, root)
+	}
+	r.ads.forget(root)
+	r.adMu.Unlock()
 }
 
 // badSources remembers advertisers that served wrong bytes, for a while:

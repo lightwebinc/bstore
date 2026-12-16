@@ -145,6 +145,8 @@ type Reader struct {
 	tokens  tokenCache
 	unspent sync.Map // txid -> time checked unspent
 	ads     adCache
+	adMu    sync.Mutex
+	adAsk   map[[32]byte]*adLookup // root -> the lookup asking now
 	bad     badSources
 	wf      walkFiles
 }

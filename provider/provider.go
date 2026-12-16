@@ -88,6 +88,11 @@ type Options struct {
 	// lease in place of the configuration's host_id. See bcommon homelock.
 	TakeLease bool
 	HostID    string
+	// OnAdvertised, when set, is told each root of an advertisement a
+	// host took from this provider's outbox: a reader in the same process
+	// (a gateway's local_provider) forgets what it cached of the root's
+	// advertisers, an empty list above all, and asks again on its next read.
+	OnAdvertised func(root [32]byte)
 }
 
 // Front makes a provider the market front of spec section 17 for an

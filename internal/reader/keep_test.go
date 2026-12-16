@@ -114,7 +114,7 @@ func advertised(t *testing.T, content []byte) (*Reader, *storerec.Entry, map[[32
 	t.Cleanup(srv.Close)
 	r := &Reader{Logf: t.Logf, Fetch: srv.Client()}
 	root := built.RootHash
-	r.ads.put(root, []Source{{Advertiser: strings.Repeat("02", 33), URL: srv.URL + "/chirp/v1/x/objects/" + chirp.Identifier(root)}}, r.now())
+	r.ads.put(root, []Source{{Advertiser: strings.Repeat("02", 33), URL: srv.URL + "/chirp/v1/x/objects/" + chirp.Identifier(root)}}, adTTL, r.now())
 	return r, &storerec.Entry{Bucket: "b", Root: root, Size: uint64(len(content)), ContentHash: contentHash}, objects, hits
 }
 

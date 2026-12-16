@@ -146,6 +146,8 @@ func cmdRenew(ctx context.Context, g *global, args []string) error {
 		state = "mined, its proof verified in this home's headers"
 	}
 	g.out("  successor %s.%d spends %s, expiry %d: %s", tx.TxID().String(), vout, cur.txid, to, state)
+	// The advertisers this reader cached are the renewed advertisement's.
+	h.rd.Forget(e.Root)
 	return nil
 }
 

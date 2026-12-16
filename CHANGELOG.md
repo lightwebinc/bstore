@@ -3,6 +3,34 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## Unreleased
+
+### Fixed
+
+- A read of an object no one advertises asked every overlay host for its
+  advertisers again, on every read: the reader kept only lists with an
+  advertiser. Under load this was most of a gateway's CPU, in connect(),
+  and left thousands of sockets in TIME_WAIT. An empty answer is now kept
+  for 5 seconds (a list with advertisers still 30), and an empty list left
+  by a host that did not answer for 1 second, so an engine that is down is
+  asked again soon. Reads of a root not cached share one lookup.
+- A root's cached advertisers are dropped when this process learns they
+  changed: after a put through the gateway, when the gateway's
+  `local_provider` has an advertisement taken by a host, and after
+  `bstore renew`. A lookup that was asking at that moment answers its
+  waiters but is not kept. Otherwise a read just before a put could hide
+  the new advertisement for up to 5 seconds.
+- Empty answers are kept apart from lists with advertisers, each bounded
+  at 4,096 roots, and a full side drops what expired first. Before, one
+  map was cleared when full, so a scan over thousands of roots no one
+  advertises would flush the 30 second lists and bring back a lookup per
+  read.
+- Clients that ask overlay hosts keep up to 64 idle connections to each
+  host (was 8 or 16), so concurrent asks reuse connections instead of
+  dialing and closing one per ask. The CLI's host client also closes idle
+  connections after 90 seconds, as the gateway's already did, instead of
+  keeping them open with no limit.
+
 ## 0.48.1 - 2026-12-16
 
 ### Fixed
