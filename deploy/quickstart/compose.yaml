@@ -59,7 +59,7 @@ services:
       - certs:/certs
 
   db:
-    image: mysql:26@sha256:9092489f49fb59c4ba6c1425c6a59f71f864f24bf4339a5a26b718adc7a8b343
+    image: mysql:26@sha256:b2d806b60b499a55279a781a292f057263190c4a769e81cd18af013b31ebee92
     environment:
       MYSQL_DATABASE: overlay_a
       MYSQL_USER: overlay

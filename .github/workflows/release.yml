@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: lightwebinc/ci/pin-check@3154f4c8e5e364b63ae57f8ea3d2e312fcaa3a5f # v0.8.0
+      - uses: lightwebinc/ci/pin-check@5de03747eaeb8385fde504087a3e78c0e221d2df # v0.8.1
 
   # bstore ships two commands somebody installs: bstore (the command line
   # and the S3 gateway) and bstore-provider. Four platforms, each tarball
@@ -101,7 +101,7 @@ jobs:
           cat ./*.sha256 | sort -k2 > SHA256SUMS
           rm -f ./*.tar.gz.sha256
           ls -l
-      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           generate_release_notes: true
           files: |
