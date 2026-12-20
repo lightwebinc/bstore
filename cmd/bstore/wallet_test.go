@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/bsv-blockchain/go-sdk/script"
@@ -136,6 +139,14 @@ func TestWireWalletHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	payURL := serveWallet(t, &payingWallet{Embedded: payer, chain: chain})
+	for _, mixed := range [][]string{{"-blocks", "2"}, {"-from", "1"}, {"-txid", strings.Repeat("ab", 32)}} {
+		if _, errb, code := runCLI(t, home, append([]string{"fund", "-from-wallet", "5000", "-wallet", payURL}, mixed...)...); code != exitUsage {
+			t.Fatalf("-from-wallet with %s: exit %d %s", mixed[0], code, errb)
+		}
+	}
+	if _, errb, code := runCLI(t, home, "fund", "-blocks", "2", "-from", "1"); code != exitUsage {
+		t.Fatalf("-blocks with -from: exit %d %s", code, errb)
+	}
 	if _, errb, code := runCLI(t, home, "fund", "-wallet", payURL); code != exitUsage {
 		t.Fatalf("-wallet without -from-wallet: exit %d %s", code, errb)
 	}
@@ -158,6 +169,64 @@ func TestWireWalletHome(t *testing.T) {
 	setWallet(t, home, "")
 	if _, errb, code := runCLI(t, home, "fund"); code != exitUsage || !strings.Contains(errb, keyholderFile) {
 		t.Fatalf("opened as embedded: exit %d %s", code, errb)
+	}
+
+	// A pin that does not parse is an error, never taken as the home's.
+	setWallet(t, home, "wire:"+keyURL)
+	if err := os.WriteFile(filepath.Join(home, keyholderFile), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, errb, code := runCLI(t, home, append([]string{"init", "-wallet", "wire:" + keyURL}, base...)...); code == exitOK || !strings.Contains(errb, "does not parse") {
+		t.Fatalf("init over a broken pin: exit %d %s", code, errb)
+	}
+}
+
+// swapWallet is a wallet another one is swapped in behind, mid-run.
+type swapWallet struct {
+	wallet.Interface
+	cur atomic.Pointer[bwallet.Embedded]
+}
+
+func (w *swapWallet) GetPublicKey(ctx context.Context, args wallet.GetPublicKeyArgs, o string) (*wallet.GetPublicKeyResult, error) {
+	return w.cur.Load().GetPublicKey(ctx, args, o)
+}
+
+// The home's wallet is held to the pinned identity key and to the fund key
+// it derived at open on every answer, not only at open.
+func TestPinnedWallet(t *testing.T) {
+	a, b := newWallet(t), newWallet(t)
+	sw := &swapWallet{Interface: a}
+	sw.cur.Store(a)
+	id := a.Signer().Identity
+	s := &bwallet.Signer{Interface: &pinnedWallet{Interface: sw, identity: id, profile: publish.Profile},
+		Identity: id, Originator: publish.Originator, Profile: publish.Profile}
+	ctx := context.Background()
+	if _, err := s.FundKey(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wirewallet.IdentityKeyOf(ctx, s, publish.Originator); err != nil {
+		t.Fatal(err)
+	}
+	sw.cur.Store(b)
+	if _, err := s.FundKey(); !errors.Is(err, errNotPinned) {
+		t.Fatalf("a swapped fund key: %v", err)
+	}
+	if _, err := wirewallet.IdentityKeyOf(ctx, s, publish.Originator); !errors.Is(err, errNotPinned) {
+		t.Fatalf("a swapped identity key: %v", err)
+	}
+}
+
+// The wire client the home builds follows no redirect.
+func TestWireRefusesRedirect(t *testing.T) {
+	srv := httptest.NewServer(http.RedirectHandler("http://127.0.0.1:9/elsewhere", http.StatusTemporaryRedirect))
+	defer srv.Close()
+	w, err := openWallet(srv.URL, walletTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.GetPublicKey(context.Background(), wallet.GetPublicKeyArgs{IdentityKey: true}, publish.Originator)
+	if err == nil || !strings.Contains(err.Error(), "redirected") {
+		t.Fatalf("a redirect: %v", err)
 	}
 }
 

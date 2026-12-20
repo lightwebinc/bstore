@@ -149,6 +149,8 @@ payment and imports it. The wallet is the home's own (config key wallet)
 or -wallet URL, on this machine. A payment not imported when the wait
 ends is at the fund address: fund -txid imports it once mined.
 
+fund takes one of -txid, -beef, -from-wallet, -blocks and -from.
+
 Every output that pays the fund address, that the pool does not hold and
 that the chain view does not show spent is taken into the pool.
 
@@ -174,13 +176,13 @@ func cmdFund(ctx context.Context, g *global, args []string) error {
 		return usage("fund takes flags only")
 	}
 	ways := 0
-	for _, set := range []bool{*txid != "", *beef != "", *fromWallet > 0} {
+	for _, set := range []bool{*txid != "", *beef != "", *fromWallet > 0, *blocks > 0, *from > 0} {
 		if set {
 			ways++
 		}
 	}
 	if ways > 1 {
-		return usage("fund takes one of -txid, -beef and -from-wallet")
+		return usage("fund takes one of -txid, -beef, -from-wallet, -blocks and -from")
 	}
 	if *payURL != "" && *fromWallet == 0 {
 		return usage("fund -wallet names the wallet -from-wallet asks to pay")

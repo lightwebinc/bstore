@@ -135,7 +135,10 @@ bstore fund -from-wallet 200000
 
 `init -wallet` writes no key: it pins the wallet's identity key in
 `keyholder.json`, and a later command whose wallet answers another key is
-refused (exit 1). The wallet must be on loopback; tunnel a remote one. A
+refused (exit 1). The check holds for the whole run: every identity key the
+wallet answers must be the pinned one, and the fund key must stay the one
+it derived when the home opened. The wire client follows no redirect. The
+S3 gateway signs with an embedded key only and refuses such an identity. The wallet must be on loopback; tunnel a remote one. A
 home made one way is opened that way only: `init` again with another
 `-wallet` is refused. A desktop wallet may ask its user to grant the
 originator `bstore-publisher` its protocols once.
@@ -145,7 +148,10 @@ the wallet picks the coins, pays the fee, keeps its change, and may ask you
 to approve), waits for the block that mines the payment and imports it.
 The wallet is the home's own, or `-wallet URL` for a home with an embedded
 key. A payment the wait does not import is at the fund address: `fund
--txid TXID` imports it once mined (exit 3 says so).
+-txid TXID` imports it once mined (exit 3 says so). A payment that pays the
+fund address another amount than asked is imported as paid, with a warning.
+`fund` takes one way at a time: `-from-wallet` with `-txid`, `-beef`,
+`-blocks` or `-from` is a usage error.
 
 A put signs through the wallet about ten times (the entry, its pieces, the
 hold, the funding trees). Measured with a wallet on the wire on one host, a

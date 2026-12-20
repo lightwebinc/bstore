@@ -130,7 +130,7 @@ serves all three).
 | Command | Flags |
 | --- | --- |
 | `init` | `-network` (`main`, `test`, `regtest`; default `main`), `-chain SPEC` (default `woc:<network>`), `-node URL` (the older `-chain asset:URL`), `-settle LEG` (default `arcade:<network>`), `-headers SPEC` (default `woc:<network>`), `-woc-key KEY`, `-woc-rate N`, `-fee-rate SATS/BYTES`, `-fee-source static\|arc`, `-fee-floor SATS`, `-fee-max-rate SATS/BYTES`, `-fee-max-tx SATS`, `-refuse-unmined`, `-hosts URLS`, `-facade URL`, `-providers URLS`, `-uploads URLS`, `-ca FILE`, `-fetch-private`, `-wallet embedded\|wire:URL` |
-| `fund` | none: print the fund address and pool. `-from-wallet SATS` `[-wallet URL]`: have a BRC-100 wallet on this machine (the home's own, or `-wallet`) pay `SATS` to the fund address and import the payment once mined. `-beef FILE` (or `-` for standard input; bytes or hex): import a payment you sent to the fund address from the BEEF your wallet handed over, with no lookup; a payment not mined yet is taken when every transaction it spends is proven, and its outputs wait until it mines, unless `-refuse-unmined` (or `refuse_unmined`). `-txid TXID`: import a mined payment by its txid (mainnet, testnet). `-blocks N`; `-from H` `[-to H]`: **coinbase: only on a regtest chain you run (development and tests)**. `-from` finds coinbase only, never an ordinary payment |
+| `fund` | none: print the fund address and pool. `-from-wallet SATS` `[-wallet URL]`: have a BRC-100 wallet on this machine (the home's own, or `-wallet`) pay `SATS` to the fund address and import the payment once mined. `-beef FILE` (or `-` for standard input; bytes or hex): import a payment you sent to the fund address from the BEEF your wallet handed over, with no lookup; a payment not mined yet is taken when every transaction it spends is proven, and its outputs wait until it mines, unless `-refuse-unmined` (or `refuse_unmined`). `-txid TXID`: import a mined payment by its txid (mainnet, testnet). `-blocks N`; `-from H` `[-to H]`: **coinbase: only on a regtest chain you run (development and tests)**. `-from` finds coinbase only, never an ordinary payment. One way at a time |
 | `doctor`, `sync`, `fill`, `due` | none |
 | `terms URL` | none |
 | `bucket new NAME` | `-writers K1,K2` |
@@ -209,7 +209,7 @@ arcade.*
 | --- | --- |
 | `config.json` | the configuration |
 | `wallet/` | the identity key (none when `wallet` is `wire:URL`) and the pool; `wallet/paycoins.json` the small coins paid calls take |
-| `keyholder.json` | with `wallet` `wire:URL`: the wallet and the identity key it answered at `init`; a wallet that answers another key is refused |
+| `keyholder.json` | with `wallet` `wire:URL`: the wallet and the identity key it answered at `init`; a wallet that answers another key, at open or later in the run, is refused; a file that does not parse is an error. `bstore s3d` refuses an identity directory that holds one |
 | `receipts/` | with `org`: the signed receipt of each writer decision `anchor` asked of the organization |
 | `store/` | the closures this home built |
 | `outcomes.jsonl` | every challenge's outcome |

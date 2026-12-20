@@ -581,6 +581,10 @@ func (p *Publisher) IdentityHex() string { return p.signer.IdentityHex() }
 // made under.
 const Originator = "bstore-publisher"
 
+// KeyholderFile is the file, in an identity's directory, that names the BRC-100 wallet that
+// holds the identity key (bstore init -wallet): the directory holds no key.
+const KeyholderFile = "keyholder.json"
+
 // openWallet is a Publisher over the identity's wallet: the embedded one
 // in WalletDir, or cfg.Signer's wallet with the pool in WalletDir.
 func openWallet(cfg Config) (*Publisher, error) {

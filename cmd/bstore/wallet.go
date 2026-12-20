@@ -6,13 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	"github.com/bsv-blockchain/go-sdk/wallet"
+	"github.com/bsv-blockchain/go-sdk/wallet/substrates"
 
 	"github.com/lightwebinc/bcommon/bwallet"
 	"github.com/lightwebinc/bcommon/jsonwallet"
@@ -29,7 +33,7 @@ const walletEmbedded = "embedded"
 
 // keyholderFile names, in a home whose key is held by a wallet of its own,
 // that wallet and the identity key it answered when the home was made.
-const keyholderFile = "keyholder.json"
+const keyholderFile = publish.KeyholderFile
 
 // walletPin is keyholderFile.
 type walletPin struct {
@@ -67,9 +71,74 @@ func checkWallet(v string) error {
 func external(wallet string) bool { return wallet != "" && wallet != walletEmbedded }
 
 // openWallet is a client of the wallet config key wallet names (wire:URL),
-// presenting the publisher's originator. Tests replace it.
+// presenting the publisher's originator. Tests replace it. Neither client
+// follows a redirect: a loopback wallet that answers one would send the
+// home's requests somewhere CheckURL never saw.
 var openWallet = func(url string, timeout time.Duration) (wallet.Interface, error) {
-	return jsonwallet.Open(publish.Originator, url, timeout)
+	if strings.HasPrefix(url, jsonwallet.Scheme) {
+		return jsonwallet.Open(publish.Originator, url, timeout) // refuses redirects itself
+	}
+	if err := wirewallet.CheckURL(url); err != nil {
+		return nil, err
+	}
+	hc := &http.Client{Timeout: timeout, CheckRedirect: refuseRedirect}
+	return &substrates.WalletWireTransceiver{Wire: substrates.NewHTTPWalletWire(publish.Originator, url, hc)}, nil
+}
+
+// refuseRedirect is the wire client's CheckRedirect.
+func refuseRedirect(r *http.Request, _ []*http.Request) error {
+	return fmt.Errorf("the wallet redirected to %s: refused", termsafe.Abbrev(r.URL.Redacted()))
+}
+
+// errNotPinned is a wallet answer that is not the home's key.
+var errNotPinned = errors.New("not this home's wallet")
+
+// pinnedWallet holds the home's wallet to the home's keys on every answer,
+// not only when the home opens: its identity key must stay the pinned one,
+// and the fund key, derived once at open, must stay the key the pool's
+// coins are locked to. A wallet swapped behind the URL mid-run is refused
+// at its first key, before a payment names a key the home cannot spend.
+type pinnedWallet struct {
+	wallet.Interface
+	identity *ec.PublicKey
+	profile  bwallet.Profile
+
+	mu   sync.Mutex
+	fund *ec.PublicKey // the first fund key answered: at open
+}
+
+// GetPublicKey asks the wallet and checks the answer against the pin.
+func (w *pinnedWallet) GetPublicKey(ctx context.Context, args wallet.GetPublicKeyArgs, originator string) (*wallet.GetPublicKeyResult, error) {
+	res, err := w.Interface.GetPublicKey(ctx, args, originator)
+	if err != nil {
+		return nil, err
+	}
+	if res == nil || res.PublicKey == nil {
+		return nil, errors.New("the wallet answered no public key")
+	}
+	switch {
+	case args.IdentityKey:
+		if !res.PublicKey.IsEqual(w.identity) {
+			return nil, fmt.Errorf("the wallet answers identity key %x, pinned %x: %w",
+				res.PublicKey.Compressed(), w.identity.Compressed(), errNotPinned)
+		}
+	case w.isFund(args):
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.fund == nil {
+			w.fund = res.PublicKey
+		} else if !res.PublicKey.IsEqual(w.fund) {
+			return nil, fmt.Errorf("the wallet answers fund key %x, and it answered %x when the home opened: %w",
+				res.PublicKey.Compressed(), w.fund.Compressed(), errNotPinned)
+		}
+	}
+	return res, nil
+}
+
+// isFund reports whether args derive the fund key (bwallet.Signer.FundKey).
+func (w *pinnedWallet) isFund(args wallet.GetPublicKeyArgs) bool {
+	return args.ProtocolID == w.profile.FundProtocol && args.KeyID == w.profile.FundKeyID &&
+		args.Counterparty.Type == wallet.CounterpartyTypeSelf && args.ForSelf != nil && *args.ForSelf
 }
 
 // dialWallet reaches the wallet named by wallet (wire:URL) and asks it for
@@ -113,7 +182,12 @@ func (g *global) homeSigner(ctx context.Context, cfg *Config) (*bwallet.Signer, 
 		return nil, refused("the wallet at %s answers identity key %s, and this home was made around %s: it is not this home's wallet",
 			strings.TrimPrefix(cfg.Wallet, "wire:"), got, pin.Identity)
 	}
-	return &bwallet.Signer{Interface: w, Identity: id, Originator: publish.Originator, Mainnet: cfg.Network == "main", Profile: publish.Profile}, nil
+	s := &bwallet.Signer{Interface: &pinnedWallet{Interface: w, identity: id, profile: publish.Profile},
+		Identity: id, Originator: publish.Originator, Mainnet: cfg.Network == "main", Profile: publish.Profile}
+	if _, err := s.FundKey(); err != nil { // pins the fund key for the run
+		return nil, fmt.Errorf("the wallet at %s: %w", strings.TrimPrefix(cfg.Wallet, "wire:"), err)
+	}
+	return s, nil
 }
 
 // initExternal makes the identity of a home whose key is held by the
@@ -131,11 +205,9 @@ func (g *global) initExternal(ctx context.Context, walletCfg string) (string, er
 	}
 	pin := walletPin{Wallet: walletCfg, Identity: hex.EncodeToString(id.Compressed())}
 	path := filepath.Join(g.home, keyholderFile)
-	if b, err := os.ReadFile(path); err == nil {
-		var was walletPin
-		if json.Unmarshal(b, &was) == nil && was.Identity != pin.Identity {
-			return "", refused("the wallet answers identity key %s, and this home was made around %s", pin.Identity, was.Identity)
-		}
+	if exists, err := g.checkPin(path, pin.Identity); err != nil {
+		return "", err
+	} else if exists {
 		g.out("identity %s (exists, held by the wallet at %s)", pin.Identity, strings.TrimPrefix(walletCfg, "wire:"))
 		return pin.Identity, nil
 	}
@@ -150,11 +222,58 @@ func (g *global) initExternal(ctx context.Context, walletCfg string) (string, er
 		return "", err
 	}
 	raw, _ := json.MarshalIndent(pin, "", "  ")
-	if err := os.WriteFile(path, append(raw, '\n'), 0o600); err != nil {
+	if err := writeNew(path, append(raw, '\n')); err != nil {
+		if errors.Is(err, fs.ErrExist) { // another init made it first: hold it to this wallet
+			if _, err := g.checkPin(path, pin.Identity); err != nil {
+				return "", err
+			}
+			g.out("identity %s (exists, held by the wallet at %s)", pin.Identity, strings.TrimPrefix(walletCfg, "wire:"))
+			return pin.Identity, nil
+		}
 		return "", err
 	}
 	g.out("identity %s (held by the wallet at %s)", pin.Identity, strings.TrimPrefix(walletCfg, "wire:"))
 	return pin.Identity, nil
+}
+
+// checkPin reports whether the home's keyholderFile at path exists, and
+// refuses one that does not parse or names another identity key.
+func (g *global) checkPin(path, identity string) (bool, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var was walletPin
+	if err := json.Unmarshal(b, &was); err != nil || was.Identity == "" {
+		return true, fmt.Errorf("%s does not parse as this home's wallet pin (%v): fix or remove it by hand", path, err)
+	}
+	if was.Identity != identity {
+		return true, refused("the wallet answers identity key %s, and this home was made around %s", identity, was.Identity)
+	}
+	return true, nil
+}
+
+// writeNew writes b to path at 0600, failing with fs.ErrExist if path is
+// there already.
+func writeNew(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
 }
 
 // hasKeyholder reports whether the home's key is held by a wallet of its own.
@@ -211,6 +330,9 @@ func (g *global) fundFromWallet(ctx context.Context, h *home, url string, sats u
 	added, err := pool.Add(im.Outputs...)
 	if err != nil {
 		return err
+	}
+	if im.Sats != sats {
+		g.say("warning: %s pays the fund address %d satoshis, not the %d asked for", im.Txid, im.Sats, sats)
 	}
 	g.out("%s mined at height %d: %d output(s) imported (%d satoshis)", im.Txid, im.Height, added, im.Sats)
 	g.out("pool %d output(s), %d satoshis", pool.Count(), pool.Balance())
