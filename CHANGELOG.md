@@ -3,6 +3,16 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## 0.49.1 - 2026-12-20
+
+### Fixed
+
+- The header client now carries the configured network (bcommon v0.60.0):
+  on a test or regtest chain a `chaintracks:`, `arcade:`, `bhs:`,
+  `wallet:` or `woc:` header source held every proof to the mainnet floor
+  and refused it, so `fund -from-wallet`, `fund -txid` and the other proof
+  checks failed there. They now pass.
+
 ## 0.49.0 - 2026-12-20
 
 ### Added
