@@ -129,8 +129,8 @@ serves all three).
 
 | Command | Flags |
 | --- | --- |
-| `init` | `-network` (`main`, `test`, `regtest`; default `main`), `-chain SPEC` (default `woc:<network>`), `-node URL` (the older `-chain asset:URL`), `-settle LEG` (default `arcade:<network>`), `-headers SPEC` (default `woc:<network>`), `-woc-key KEY`, `-woc-rate N`, `-fee-rate SATS/BYTES`, `-fee-source static\|arc`, `-fee-floor SATS`, `-fee-max-rate SATS/BYTES`, `-fee-max-tx SATS`, `-refuse-unmined`, `-hosts URLS`, `-facade URL`, `-providers URLS`, `-uploads URLS`, `-ca FILE`, `-fetch-private` |
-| `fund` | none: print the fund address and pool. `-beef FILE` (or `-` for standard input; bytes or hex): import a payment you sent to the fund address from the BEEF your wallet handed over, with no lookup; a payment not mined yet is taken when every transaction it spends is proven, and its outputs wait until it mines, unless `-refuse-unmined` (or `refuse_unmined`). `-txid TXID`: import a mined payment by its txid (mainnet, testnet). `-blocks N`; `-from H` `[-to H]`: **coinbase: only on a regtest chain you run (development and tests)**. `-from` finds coinbase only, never an ordinary payment |
+| `init` | `-network` (`main`, `test`, `regtest`; default `main`), `-chain SPEC` (default `woc:<network>`), `-node URL` (the older `-chain asset:URL`), `-settle LEG` (default `arcade:<network>`), `-headers SPEC` (default `woc:<network>`), `-woc-key KEY`, `-woc-rate N`, `-fee-rate SATS/BYTES`, `-fee-source static\|arc`, `-fee-floor SATS`, `-fee-max-rate SATS/BYTES`, `-fee-max-tx SATS`, `-refuse-unmined`, `-hosts URLS`, `-facade URL`, `-providers URLS`, `-uploads URLS`, `-ca FILE`, `-fetch-private`, `-wallet embedded\|wire:URL` |
+| `fund` | none: print the fund address and pool. `-from-wallet SATS` `[-wallet URL]`: have a BRC-100 wallet on this machine (the home's own, or `-wallet`) pay `SATS` to the fund address and import the payment once mined. `-beef FILE` (or `-` for standard input; bytes or hex): import a payment you sent to the fund address from the BEEF your wallet handed over, with no lookup; a payment not mined yet is taken when every transaction it spends is proven, and its outputs wait until it mines, unless `-refuse-unmined` (or `refuse_unmined`). `-txid TXID`: import a mined payment by its txid (mainnet, testnet). `-blocks N`; `-from H` `[-to H]`: **coinbase: only on a regtest chain you run (development and tests)**. `-from` finds coinbase only, never an ordinary payment |
 | `doctor`, `sync`, `fill`, `due` | none |
 | `terms URL` | none |
 | `bucket new NAME` | `-writers K1,K2` |
@@ -158,6 +158,7 @@ serves all three).
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `network` | required | `main`, `test` or `regtest` |
+| `wallet` | `embedded` | where the identity key is: `embedded` (`wallet/identity.json` in the home) or `wire:<URL>`, a BRC-100 wallet on this machine that holds it: the wallet wire at `http://127.0.0.1:PORT`, or a desktop wallet's JSON interface at `json+http://127.0.0.1:3321`. Loopback only. Set by `init -wallet`; the pool stays in the home either way ([usage.md](usage.md#a-wallet-of-your-own)) |
 | `chain` (`woc_key`, `woc_rate`), `settle` (`rpc_user`, `rpc_pass`, `arcade_key`), `headers` (`headers_token`) | `woc:<network>`, `arcade:<network>`, `woc:<network>`; a regtest chain has none | the chain view, the settlement leg, the header source (above). `node`, the older key, is `chain: asset:<url>` |
 | `hosts` | required | the overlay hosts asked and written to |
 | `facade` | none | the plane: pieces and records are submitted to it once |
@@ -175,6 +176,7 @@ serves all three).
 | `accept_threshold_sats` | 25000000 | a settlement whose largest payout is at or below it is remitted once arcade says the network took it and the chain view shows its inputs spent by it alone, before it mines (race state `remitted`); above it, remitted once mined. Needs settle through arcade or ARC |
 | `accept_payer_limit`, `accept_total_limit`, `accept_window_seconds`, `accept_watch_seconds` | one and ten thresholds, 3600, 0 | the rest of the acceptance rule, as for a provider ([provider.md](provider.md)) |
 | `buckets`, `bucket` | none | the chains this home reads and writes (`{"bucket", "owner", "id"}`), and the one used unless `-bucket` names another |
+| `org` | none | the borg organization that grants this home's buckets their writers: `{"hall", "origin", "hosts"}` (hall name, the organization's origin in 72 hex digits, two or more of its hosts). With it, `anchor` applies a writer's entries only while the organization allows the writer `bstore/write/<bucket id>`. Needs a node as the spend view (`chain asset:URL`) and a header source with header fields ([usage.md](usage.md#anchoring)) |
 
 *A mainnet home with no node: WhatsOnChain and GorillaPool's arcade by
 default.*
@@ -206,13 +208,15 @@ arcade.*
 | Path | Holds |
 | --- | --- |
 | `config.json` | the configuration |
-| `wallet/` | the identity key and the pool; `wallet/paycoins.json` the small coins paid calls take |
+| `wallet/` | the identity key (none when `wallet` is `wire:URL`) and the pool; `wallet/paycoins.json` the small coins paid calls take |
+| `keyholder.json` | with `wallet` `wire:URL`: the wallet and the identity key it answered at `init`; a wallet that answers another key is refused |
+| `receipts/` | with `org`: the signed receipt of each writer decision `anchor` asked of the organization |
 | `store/` | the closures this home built |
 | `outcomes.jsonl` | every challenge's outcome |
 | the rest | funding trees, the outbox, hold races and the chains it owns |
 
-Back the home up: the wallet is the identity. One process uses a home at a
-time.
+Back the home up: the wallet is the identity (with `wallet` `wire:URL`,
+back up that wallet). One process uses a home at a time.
 
 ## bstore s3d
 

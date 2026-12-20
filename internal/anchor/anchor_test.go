@@ -815,3 +815,37 @@ func TestAnchorOnlyWriters(t *testing.T) {
 		t.Fatalf("an allowed writer was not applied: %v %+v", err, rep)
 	}
 }
+
+// A decider asked for each writer holds one it does not allow, and one it
+// cannot decide for, with the reason; the owner is never asked; a writer
+// it allows is applied.
+func TestAnchorDecide(t *testing.T) {
+	r := newRig(t)
+	r.mint([]spec{{"w", storerec.KindPut, 1, nil}}, true)
+	w := hex.EncodeToString(r.writer.Identity())
+	var asked []string
+	deny := func(_ context.Context, k []byte) (bool, string, error) {
+		asked = append(asked, hex.EncodeToString(k))
+		return false, "no grant", nil
+	}
+	rep, err := r.tool.Anchor(r.ctx, r.c, Options{Decide: deny})
+	if err != nil || rep.Applied != 0 || len(rep.Held) != 1 || len(rep.Denied) != 1 || rep.Denied[0] != w+": no grant" {
+		t.Fatalf("a denied writer: %v %+v", err, rep)
+	}
+	if len(asked) != 1 || asked[0] != w {
+		t.Fatalf("asked %v, want the writer alone", asked)
+	}
+	broken := func(context.Context, []byte) (bool, string, error) { return true, "", errors.New("hosts unreachable") }
+	if rep, err = r.tool.Anchor(r.ctx, r.c, Options{Decide: broken}); err != nil || rep.Applied != 0 || len(rep.Denied) != 1 {
+		t.Fatalf("a writer that could not be decided for: %v %+v", err, rep)
+	}
+	// A writer held already is not asked.
+	asked = nil
+	if _, err = r.tool.Anchor(r.ctx, r.c, Options{Hold: []string{w}, Decide: deny}); err != nil || len(asked) != 0 {
+		t.Fatalf("a held writer was asked: %v %v", err, asked)
+	}
+	allow := func(context.Context, []byte) (bool, string, error) { return true, "", nil }
+	if rep, err = r.tool.Anchor(r.ctx, r.c, Options{Decide: allow}); err != nil || rep.Applied != 1 || len(rep.Denied) != 0 {
+		t.Fatalf("an allowed writer: %v %+v", err, rep)
+	}
+}

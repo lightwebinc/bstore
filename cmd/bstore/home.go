@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/lightwebinc/bcommon/acceptance"
+	"github.com/lightwebinc/bcommon/bwallet"
 	"github.com/lightwebinc/bcommon/feepolicy"
 	"github.com/lightwebinc/bcommon/homelock"
 
@@ -32,6 +33,12 @@ import (
 type Config struct {
 	// Network is main, test or regtest.
 	Network string `json:"network"`
+	// Wallet is where the identity key is: embedded (the default,
+	// wallet/identity.json in the home) or wire:<URL>, a BRC-100 wallet on
+	// this machine (the wallet wire at http://, a desktop wallet's JSON
+	// interface at json+http://) that holds the key; the pool stays in the
+	// home either way.
+	Wallet string `json:"wallet,omitempty"`
 	// Chain is the chain view (transactions, proofs, spends): woc:main,
 	// woc:test, asset:URL (a node), or a list (docs/configuration.md);
 	// default woc:<network>. Node, the older key, is chain asset:URL.
@@ -89,6 +96,10 @@ type Config struct {
 	// command uses unless -bucket names another.
 	Buckets []BucketRef `json:"buckets,omitempty"`
 	Bucket  string      `json:"bucket,omitempty"`
+	// Org, when set, is the borg organization that grants this home's
+	// buckets their writers: anchor applies a writer's entries only while
+	// it holds bstore/write/<bucket id> there (org.go).
+	Org *OrgConfig `json:"org,omitempty"`
 }
 
 // BucketRef is a bucket chain: its identifier, owner and id.
@@ -132,6 +143,14 @@ func (c *Config) check() error {
 	}
 	if err := c.spec().Check(); err != nil {
 		return err
+	}
+	if err := checkWallet(c.Wallet); err != nil {
+		return err
+	}
+	if c.Org != nil {
+		if err := c.Org.check(); err != nil {
+			return err
+		}
 	}
 	if b := c.Bounty; b != nil {
 		h := storerec.Hold{Satoshis: b.Satoshis, T: b.T, K: b.K, Retention: b.RetentionSeconds, Deadline: 1, CheckC: b.CheckC}
@@ -245,6 +264,15 @@ func (g *global) open(ctx context.Context) (*home, error) {
 	if err != nil {
 		return nil, usage("%v", err)
 	}
+	var signer *bwallet.Signer
+	switch {
+	case external(cfg.Wallet):
+		if signer, err = g.homeSigner(ctx, cfg); err != nil {
+			return nil, err
+		}
+	case g.hasKeyholder():
+		return nil, usage("the home %s keeps its key in a wallet of its own (%s): set wallet in config.json to that wallet", g.home, keyholderFile)
+	}
 	st, err := publish.OpenStore(filepath.Join(g.home, "store"))
 	if err != nil {
 		return nil, err
@@ -262,7 +290,7 @@ func (g *global) open(ctx context.Context) (*home, error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	pub, err := publish.Open(ctx, publish.Config{Dir: g.home, Chain: v.Chain, Known: v.Known, Tip: v.Tip, Settler: v.Settler,
 		FeeSource: v.FeeSource, Mainnet: cfg.Network == "main", Accept: cfg.AcceptPolicy(), Status: status,
-		PieceTree: cfg.PieceTree, EntryTree: cfg.EntryTree, HoldAhead: cfg.HoldAhead, Store: st, Delivery: d, Reader: rd, FrontHTTP: frontHC, TakeLease: g.takeLease, HostID: g.hostID, Logf: g.logf})
+		PieceTree: cfg.PieceTree, EntryTree: cfg.EntryTree, HoldAhead: cfg.HoldAhead, Store: st, Delivery: d, Reader: rd, FrontHTTP: frontHC, TakeLease: g.takeLease, HostID: g.hostID, Signer: signer, Logf: g.logf})
 	if errors.Is(err, publish.ErrInUse) {
 		return nil, usage("%v: one process at a time uses a home; a running gateway (bstore s3d) holds its identities and judges, settles and reclaims their races itself, so stop it to run this command there", err)
 	}

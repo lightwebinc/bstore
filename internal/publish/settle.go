@@ -150,7 +150,7 @@ var (
 )
 
 func (p *Publisher) newPayer(ctx context.Context) *producer.Payer {
-	pay := &producer.Payer{Pool: p.wallet.Pool, Keys: map[string]*bwallet.Signer{p.signer.IdentityHex(): p.signer},
+	pay := &producer.Payer{Pool: p.pool, Keys: map[string]*bwallet.Signer{p.signer.IdentityHex(): p.signer},
 		Kept: p.kept, Settler: p.cfg.Settler, Chain: p.cfg.Chain, Fees: p.fees(), Note: p.note, Poll: p.cfg.Poll}
 	if h, err := p.bestHeader(ctx); err == nil {
 		pay.Tip = h.Height
@@ -320,7 +320,7 @@ func (p *Publisher) settle(ctx context.Context, r *Race, force, wait bool) (*Set
 	r.Note = ""
 	if err := p.saveRace(r); err != nil {
 		// Not recorded: nothing was sent, and the fee coin goes back.
-		_ = p.wallet.Pool.Return(rec.Fee)
+		_ = p.pool.Return(rec.Fee)
 		r.Settlement, r.State = nil, RaceOpen
 		return nil, err
 	}
@@ -350,7 +350,7 @@ func (p *Publisher) buildSettlement(ctx context.Context, r *Race, hold *HoldReco
 	if err != nil {
 		return nil, feeError(err)
 	}
-	bounty := mint.Input{Tx: holdTx, Vout: hold.Vout, Unlocker: storerec.HoldDerivation.Unlocker(ctx, p.wallet, p.wallet.Originator)}
+	bounty := mint.Input{Tx: holdTx, Vout: hold.Vout, Unlocker: storerec.HoldDerivation.Unlocker(ctx, p.signer, p.signer.Originator)}
 	st, err := race.SettlementTx(ctx, p.signer, bounty, s, fee, change, p.fees())
 	if err != nil {
 		pay.GiveBack()
@@ -714,7 +714,7 @@ func (p *Publisher) reclaimHold(ctx context.Context, hold *HoldRecord) (*Reclaim
 	if err != nil {
 		return nil, err
 	}
-	bounty := mint.Input{Tx: holdTx, Vout: hold.Vout, Unlocker: storerec.HoldDerivation.Unlocker(ctx, p.wallet, p.wallet.Originator)}
+	bounty := mint.Input{Tx: holdTx, Vout: hold.Vout, Unlocker: storerec.HoldDerivation.Unlocker(ctx, p.signer, p.signer.Originator)}
 	pay := p.newPayer(ctx)
 	var coin bwallet.Output
 	tx, err := race.ReclaimTx(bounty, nil, change, p.fees())
@@ -962,7 +962,7 @@ func (p *Publisher) ReturnCoin(ctx context.Context, c bwallet.Output) {
 		return
 	}
 	if free, _, err := p.unspent(ctx, c.TxID, c.Vout); err == nil && free {
-		_ = p.wallet.Pool.Return(c)
+		_ = p.pool.Return(c)
 	}
 }
 

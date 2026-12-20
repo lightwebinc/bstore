@@ -152,7 +152,7 @@ func (p *Publisher) holdFloor() int {
 // spendableCoins is how many coins of the pool a mint could take now.
 func (p *Publisher) spendableCoins(tip uint32) int {
 	n := 0
-	for _, o := range p.wallet.Pool.Outputs() {
+	for _, o := range p.pool.Outputs() {
 		if o.Spendable(tip) {
 			n++
 		}
@@ -227,7 +227,7 @@ func (p *Publisher) mintHolds(ctx context.Context, sats uint64, n, more int, tip
 	lock := script.Script(storerec.HoldScript(key))
 	// A Payer of its own: a fill runs beside puts, and a Payer's
 	// reservations are its own.
-	pay := &producer.Payer{Pool: p.wallet.Pool, Keys: map[string]*bwallet.Signer{p.signer.IdentityHex(): p.signer},
+	pay := &producer.Payer{Pool: p.pool, Keys: map[string]*bwallet.Signer{p.signer.IdentityHex(): p.signer},
 		Kept: p.kept, Settler: p.cfg.Settler, Chain: p.cfg.Chain, Fees: p.fees(), Note: p.note, Poll: p.cfg.Poll, Tip: tip}
 	parts := 1
 	if more > 0 {
@@ -242,7 +242,7 @@ func (p *Publisher) mintHolds(ctx context.Context, sats uint64, n, more int, tip
 	// next cycle finds the change. The take's own wait is kept short for
 	// the same reason.
 	if p.spendableCoins(tip) == 0 {
-		return &producer.NoCoinError{Err: bwallet.ErrNoSpendable, Held: len(p.wallet.Pool.UnprovenTxids())}
+		return &producer.NoCoinError{Err: bwallet.ErrNoSpendable, Held: len(p.pool.UnprovenTxids())}
 	}
 	tctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	coin, err := pay.TakeAtLeast(tctx, uint64(n)*sats+fee+p.dust())
@@ -390,7 +390,7 @@ func (p *Publisher) CheckHolds(ctx context.Context) {
 			}
 			p.markMined(txid, mp, height)
 			if tx, err := funding.Rebuild(raw, funding.BumpHex(mp), ""); err == nil {
-				(&producer.Payer{Pool: p.wallet.Pool, Keys: map[string]*bwallet.Signer{p.signer.IdentityHex(): p.signer}, Kept: p.kept}).Change(tx, height, mp)
+				(&producer.Payer{Pool: p.pool, Keys: map[string]*bwallet.Signer{p.signer.IdentityHex(): p.signer}, Kept: p.kept}).Change(tx, height, mp)
 			}
 			continue
 		}

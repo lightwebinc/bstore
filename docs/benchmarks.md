@@ -121,6 +121,38 @@ next.
 | Provider holdings a second, one advertisement a root | 148, bounded by the leg's verdict rate (about 150 transactions a second) |
 | Advertisements in one transaction, in the unit test | 12 roots held at once in 3 transactions |
 
+## A wallet on the wire
+
+A home may keep its key in a BRC-100 wallet outside it (`wallet` `wire:URL`): every key it derives
+and every signature it makes is then a round trip to that wallet. This measures what that costs a
+put, apart from the network and the chain: one host (a 16-core, 32-thread desktop CPU), the writer
+and its wallet in one process, the wallet served on the wallet wire on loopback, a local test chain
+that mines each transaction as it is sent, and every write on tmpfs.
+
+```bash
+TMPDIR=/dev/shm/bench BSTORE_BENCH_PUTS=64 BSTORE_BENCH_HOLDS=2048 \
+    go test -run '^$' -bench PutWallet -benchtime 2000x -count 3 ./internal/publish/
+```
+
+| Puts in flight | Key in the home, puts a second | Key on the wire, puts a second | Wallet calls a put |
+| --- | --- | --- | --- |
+| 16 | 907 (897 to 965) | 582 (434 to 796) | 9.5 |
+| 64 | 1,496 (969 to 1,521) | 1,164 (958 to 1,300) | 9.5 |
+
+_Medians of three runs of 2,000 64 KiB puts, each with a hold; the range in brackets._
+
+Nothing was saturated in either mode: no core above 50% busy, no disk, about 40 MB/s on loopback.
+The wire's client (the Go default of two idle connections to a host) opens a new connection for
+about 4 of the 9.5 calls a put. A client that keeps 64 idle takes that to 0.04 a put, and the rate
+moves within the noise (1,072 to 1,116 puts a second, medians of a later run at 64 in flight, where
+the key in the home gave 1,273): the connections are not the limit. The limit is serial:
+puts wait on each other for the funding tree's spend lock and the state's save, and on the wire
+the signatures made under that lock (a funding tree minted ahead, its fee input signed) take a
+round trip each. The wire costs a sixth to a third of the rate, at rates far above what a lab
+settlement leg takes (about 150 transactions a second), so `hold_ahead` needs no change. A wallet
+other than the one measured here (a desktop wallet, or a service wallet with a database) adds its
+own time to each call.
+
 ## What the hardware does
 
 The figures bstore is measured against, from the same hosts and switch.

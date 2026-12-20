@@ -318,7 +318,7 @@ func (t *Tool) New(ctx context.Context, bucket string, writers []string) (*Chain
 }
 
 func (t *Tool) mintChainTree(ctx context.Context, c *Chain) error {
-	w := t.Pub.Wallet()
+	w := t.Pub.Signer()
 	lock, err := carrier.FundingLock(ctx, w, w.Originator, carrier.Params{Derivation: storerec.ChainDerivation, FundingTag: storerec.TagFunding,
 		ValidatePayload: func([]byte) error { return nil }, ErrIdentity: storerec.ErrIdentity})
 	if err != nil {
@@ -330,7 +330,7 @@ func (t *Tool) mintChainTree(ctx context.Context, c *Chain) error {
 	if err != nil {
 		return err
 	}
-	change, err := w.Signer().FundScript()
+	change, err := w.FundScript()
 	if err != nil {
 		pay.GiveBack()
 		return err
@@ -364,7 +364,7 @@ func (t *Tool) mint(ctx context.Context, c *Chain, b *storerec.Bucket, parent *t
 	if err != nil {
 		return err
 	}
-	w := t.Pub.Wallet()
+	w := t.Pub.Signer()
 	lock, err := storerec.BucketDerivation.Lock(ctx, w, w.Originator, [][]byte{storerec.TagToken, rec}, true)
 	if err != nil {
 		return err
@@ -375,7 +375,7 @@ func (t *Tool) mint(ctx context.Context, c *Chain, b *storerec.Bucket, parent *t
 	if err != nil {
 		return err
 	}
-	change, err := w.Signer().FundScript()
+	change, err := w.FundScript()
 	if err != nil {
 		pay.GiveBack()
 		return err
@@ -570,6 +570,13 @@ type Options struct {
 	// with OnlySet holds every writer. The owner is never held.
 	Only    []string
 	OnlySet bool
+	// Decide, when set, is asked for each writer the token names that is
+	// not held already (the owner is never asked): a writer it does not
+	// allow is held this run, with the reason in Report.Denied. It is how
+	// a home whose writers are granted by an organization (borg's
+	// enforce) applies only the entries of writers allowed now; an error
+	// is a deny, so a writer that cannot be decided for is held.
+	Decide func(ctx context.Context, writer []byte) (allow bool, reason string, err error)
 	// DryRun plans and reports, and mints nothing.
 	DryRun bool
 	// NoWait returns once the settlement leg has taken a token, without
@@ -597,6 +604,7 @@ type Report struct {
 	Hosts     []string // hosts named, and why
 	Deferred  []string
 	Held      []string // writers whose entries this run held back (Options.Hold)
+	Denied    []string // writers Options.Decide did not allow, each "key: reason"
 	Plan      *Plan
 }
 
@@ -708,6 +716,24 @@ func (t *Tool) Anchor(ctx context.Context, c *Chain, o Options) (*Report, error)
 		for _, w := range writerHex {
 			if !only[w] {
 				held[w] = true
+			}
+		}
+	}
+	if o.Decide != nil {
+		for i, w := range writerHex {
+			if held[w] || w == hex.EncodeToString(owner) {
+				continue
+			}
+			allow, why, err := o.Decide(ctx, writerKeys[i])
+			if err != nil {
+				allow, why = false, err.Error()
+			}
+			if !allow {
+				if why == "" {
+					why = "not allowed"
+				}
+				held[w] = true
+				rep.Denied = append(rep.Denied, w+": "+why)
 			}
 		}
 	}

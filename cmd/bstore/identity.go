@@ -26,12 +26,19 @@ import (
 	"github.com/lightwebinc/bstore/storerec"
 )
 
-const initHelp = `usage: bstore init [-network main|test|regtest] -hosts URLS [flags]
+const initHelp = `usage: bstore init [-network main|test|regtest] -hosts URLS [-wallet wire:URL] [flags]
 
 Create the home: the identity's wallet (its key is what a bucket's owner
 names as a writer, and what owns the buckets it creates) and config.json.
 An existing wallet is kept; an existing config.json is not overwritten.
 Back up the home: the wallet is the identity.
+
+-wallet wire:URL makes a home whose key is held by a BRC-100 wallet you
+already run on this machine (the wallet wire, http://127.0.0.1:PORT, or a
+desktop wallet's JSON interface, json+http://127.0.0.1:3321): no key is
+written; the wallet's identity key is pinned in keyholder.json, and a
+wallet that later answers another key is refused. The pool stays in the
+home. Back up the wallet: it is the identity.
 
 No node is needed on mainnet or testnet: by default the chain view and the
 headers are WhatsOnChain (every header held to its proof of work, every
@@ -40,7 +47,7 @@ GorillaPool's public arcade. Your own node (-chain asset:URL) is the
 better chain view. A regtest chain you run needs -chain, -settle and
 -headers.`
 
-func cmdInit(_ context.Context, g *global, args []string) error {
+func cmdInit(ctx context.Context, g *global, args []string) error {
 	fs := g.flagSet("init", initHelp)
 	network := fs.String("network", "main", "main, test, or regtest (a chain you run)")
 	chain := fs.String("chain", "", "the chain view: woc:main, woc:test, asset:URL (your node), or a list (default woc:<network>)")
@@ -61,6 +68,7 @@ func cmdInit(_ context.Context, g *global, args []string) error {
 	uploads := fs.String("uploads", "", "providers' public URLs for upload sessions, comma separated")
 	ca := fs.String("ca", "", "a PEM file of certificates trusted besides the system's")
 	private := fs.Bool("fetch-private", false, "reach advertised URLs on loopback or private addresses")
+	walletCfg := fs.String("wallet", "", "embedded (default: the key in the home) or wire:URL, a BRC-100 wallet on this machine that holds the key")
 	if pos, err := parse(fs, args); err != nil {
 		return err
 	} else if len(pos) > 0 {
@@ -69,15 +77,29 @@ func cmdInit(_ context.Context, g *global, args []string) error {
 	if err := os.MkdirAll(g.home, 0o700); err != nil {
 		return err
 	}
-	id := ""
-	if w, err := bwallet.Open(publish.WalletDir(g.home), publish.Profile); err == nil {
-		id = w.Signer().IdentityHex()
-		g.out("identity %s (exists)", id)
-	} else {
-		if id, err = publish.Init(g.home); err != nil {
+	if err := checkWallet(*walletCfg); err != nil {
+		return usage("%v", err)
+	}
+	if c, err := loadConfig(g.configPath()); err == nil && c.Wallet != *walletCfg && (external(c.Wallet) || external(*walletCfg)) {
+		return usage("the home %s exists with wallet %q: init is run with the same -wallet", g.home, termsafe.Abbrev(c.Wallet))
+	}
+	switch {
+	case external(*walletCfg):
+		if _, err := g.initExternal(ctx, *walletCfg); err != nil {
 			return err
 		}
-		g.out("identity %s", id)
+	case g.hasKeyholder():
+		return usage("the home %s keeps its key in a wallet of its own (%s): run init with -wallet set to that wallet", g.home, keyholderFile)
+	default:
+		if w, err := bwallet.Open(publish.WalletDir(g.home), publish.Profile); err == nil {
+			g.out("identity %s (exists)", w.Signer().IdentityHex())
+		} else {
+			id, err := publish.Init(g.home)
+			if err != nil {
+				return err
+			}
+			g.out("identity %s", id)
+		}
 	}
 	if _, err := os.Stat(g.configPath()); err == nil {
 		g.out("config %s (exists, kept)", g.configPath())
@@ -87,7 +109,10 @@ func cmdInit(_ context.Context, g *global, args []string) error {
 	if err != nil {
 		return usage("%v", err)
 	}
-	c := &Config{Network: *network, Chain: *chain, Node: strings.TrimRight(*node, "/"), Settle: *settle, Headers: *hdr,
+	if !external(*walletCfg) {
+		*walletCfg = ""
+	}
+	c := &Config{Network: *network, Wallet: *walletCfg, Chain: *chain, Node: strings.TrimRight(*node, "/"), Settle: *settle, Headers: *hdr,
 		WoCKey: *wocKey, WoCRate: *wocRate, Fee: fee, RefuseUnmined: *refuseUnmined, Hosts: splitList(*hosts),
 		Facade: strings.TrimRight(*facade, "/"), Providers: splitList(*providers), Uploads: splitList(*uploads), CA: *ca, FetchPrivate: *private}
 	if err := c.check(); err != nil {
@@ -100,7 +125,7 @@ func cmdInit(_ context.Context, g *global, args []string) error {
 	return nil
 }
 
-const fundHelp = `usage: bstore fund [-txid TXID | -beef FILE | -blocks N | -from H [-to H]]
+const fundHelp = `usage: bstore fund [-txid TXID | -beef FILE | -from-wallet SATS [-wallet URL] | -blocks N | -from H [-to H]]
 
 With no flag, print the identity, its fund address and its pool.
 
@@ -116,6 +141,13 @@ mines.
 
 -txid imports a mined payment by its txid, fetched with its proof from the
 chain view and checked against the header source.
+
+-from-wallet SATS has a BRC-100 wallet pay SATS to the fund address
+(createAction; the wallet picks the coins, pays the fee and keeps the
+change, and may ask you to approve), waits for the block that mines the
+payment and imports it. The wallet is the home's own (config key wallet)
+or -wallet URL, on this machine. A payment not imported when the wait
+ends is at the fund address: fund -txid imports it once mined.
 
 Every output that pays the fund address, that the pool does not hold and
 that the chain view does not show spent is taken into the pool.
@@ -134,32 +166,45 @@ func cmdFund(ctx context.Context, g *global, args []string) error {
 	blocks := fs.Int("blocks", 0, "coinbase: only on a regtest chain you run (development and tests): blocks to mine to the fund address")
 	from := fs.Uint("from", 0, "coinbase: only on a regtest chain you run (development and tests): first block height to rescan for coinbase")
 	to := fs.Uint("to", 0, "last block height to rescan for coinbase (default the tip)")
+	fromWallet := fs.Uint64("from-wallet", 0, "have a BRC-100 wallet pay SATS to the fund address and import the payment")
+	payURL := fs.String("wallet", "", "with -from-wallet, the wallet that pays (default the home's own, config key wallet); loopback only")
 	if pos, err := parse(fs, args); err != nil {
 		return err
 	} else if len(pos) > 0 {
 		return usage("fund takes flags only")
 	}
-	if *txid != "" && *beef != "" {
-		return usage("fund takes -txid or -beef, not both")
+	ways := 0
+	for _, set := range []bool{*txid != "", *beef != "", *fromWallet > 0} {
+		if set {
+			ways++
+		}
+	}
+	if ways > 1 {
+		return usage("fund takes one of -txid, -beef and -from-wallet")
+	}
+	if *payURL != "" && *fromWallet == 0 {
+		return usage("fund -wallet names the wallet -from-wallet asks to pay")
 	}
 	h, err := g.open(ctx)
 	if err != nil {
 		return err
 	}
 	defer h.close()
-	w := h.pub.Wallet()
+	signer, pool := h.pub.Signer(), h.pub.Pool()
 	asset := h.view.Asset
 	switch {
+	case *fromWallet > 0:
+		return g.fundFromWallet(ctx, h, *payURL, *fromWallet)
 	case *txid != "" || *beef != "":
 		var res chaincfg.Funded
 		if *txid != "" {
-			res, err = h.view.FundTxid(ctx, w.Signer(), w.Pool, *txid)
+			res, err = h.view.FundTxid(ctx, signer, pool, *txid)
 		} else {
 			raw, rerr := readBEEF(g, *beef)
 			if rerr != nil {
 				return usage("%v", rerr)
 			}
-			res, err = h.view.FundBEEF(ctx, w.Signer(), w.Pool, raw, *refuse || h.cfg.RefuseUnmined)
+			res, err = h.view.FundBEEF(ctx, signer, pool, raw, *refuse || h.cfg.RefuseUnmined)
 		}
 		if err != nil {
 			return fundError(err, "fund -beef")
@@ -170,16 +215,16 @@ func cmdFund(ctx context.Context, g *global, args []string) error {
 		}
 		g.out("%s %s: %d output(s) to the fund address, %d imported (%d satoshis), %d already held, %d spent",
 			res.Txid, mined, res.Paying, res.Added, res.Satoshis, res.Held, res.Spent)
-		g.out("pool %d output(s), %d satoshis", w.Pool.Count(), w.Pool.Balance())
+		g.out("pool %d output(s), %d satoshis", pool.Count(), pool.Balance())
 	case *blocks > 0:
 		if h.view.RPC == nil || asset == nil || h.cfg.Network == "main" {
 			return usage("fund -blocks is coinbase: only on a regtest chain you run (development and tests), with settle rpc:URL and chain asset:URL; on mainnet and testnet pay the fund address and use fund -beef or fund -txid")
 		}
-		n, _, err := bwallet.FundFromCoinbase(ctx, w.Signer(), w.Pool, h.view.RPC, asset, *blocks, 50)
+		n, _, err := bwallet.FundFromCoinbase(ctx, signer, pool, h.view.RPC, asset, *blocks, 50)
 		if err != nil {
 			return err
 		}
-		g.out("%d coinbase output(s) pooled; pool %d satoshis", n, w.Pool.Balance())
+		g.out("%d coinbase output(s) pooled; pool %d satoshis", n, pool.Balance())
 	case *from > 0:
 		if asset == nil {
 			return usage("fund -from is coinbase: only on a regtest chain you run (development and tests), with chain asset:URL")
@@ -192,19 +237,19 @@ func cmdFund(ctx context.Context, g *global, args []string) error {
 			}
 			top = tip
 		}
-		n, err := bwallet.Rescan(ctx, w.Signer(), w.Pool, asset, uint32(*from), top)
+		n, err := bwallet.Rescan(ctx, signer, pool, asset, uint32(*from), top)
 		if err != nil {
 			return err
 		}
-		g.out("%d output(s) found; pool %d satoshis", n, w.Pool.Balance())
+		g.out("%d output(s) found; pool %d satoshis", n, pool.Balance())
 	default:
-		addr, err := w.Signer().FundAddress(h.cfg.Network == "main")
+		addr, err := signer.FundAddress(h.cfg.Network == "main")
 		if err != nil {
 			return err
 		}
-		g.out("identity     %s", w.Signer().IdentityHex())
+		g.out("identity     %s", signer.IdentityHex())
 		g.out("fund address %s", addr)
-		g.out("pool         %d output(s), %d satoshis", w.Pool.Count(), w.Pool.Balance())
+		g.out("pool         %d output(s), %d satoshis", pool.Count(), pool.Balance())
 	}
 	return nil
 }
@@ -288,11 +333,14 @@ func cmdDoctor(ctx context.Context, g *global, args []string) error {
 		return err
 	}
 	defer h.close()
-	w := h.pub.Wallet()
+	pool := h.pub.Pool()
 	g.out("home        %s", g.home)
 	g.out("network     %s", h.cfg.Network)
 	g.out("identity    %s", h.pub.IdentityHex())
-	g.out("pool        %d output(s), %d satoshis, change of %d transaction(s) held until mined", w.Pool.Count(), w.Pool.Balance(), len(w.Pool.UnprovenTxids()))
+	if external(h.cfg.Wallet) {
+		g.out("wallet      %s (holds the key)", strings.TrimPrefix(h.cfg.Wallet, "wire:"))
+	}
+	g.out("pool        %d output(s), %d satoshis, change of %d transaction(s) held until mined", pool.Count(), pool.Balance(), len(pool.UnprovenTxids()))
 	for _, l := range h.view.Report(ctx) {
 		g.out("%-11s %s", l.Label, l.Text)
 	}

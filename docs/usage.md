@@ -119,6 +119,41 @@ regtest chain you run (development and tests)**, with `chain asset:URL`.
 address in blocks `H` to the tip into the pool, and finds no ordinary
 payment.
 
+### A wallet of your own
+
+A home can keep its identity key in a BRC-100 wallet you already run on
+this machine instead of in `wallet/identity.json`: a service wallet on the
+wallet wire (`http://127.0.0.1:PORT`) or a desktop wallet's JSON interface
+(`json+http://127.0.0.1:3321`). The wallet derives every key and makes
+every signature; the pool of coins the home spends on carriers, holds and
+paid calls stays in the home.
+
+```bash
+bstore init -network main -hosts https://overlay.example.com -wallet wire:json+http://127.0.0.1:3321
+bstore fund -from-wallet 200000
+```
+
+`init -wallet` writes no key: it pins the wallet's identity key in
+`keyholder.json`, and a later command whose wallet answers another key is
+refused (exit 1). The wallet must be on loopback; tunnel a remote one. A
+home made one way is opened that way only: `init` again with another
+`-wallet` is refused. A desktop wallet may ask its user to grant the
+originator `bstore-publisher` its protocols once.
+
+`fund -from-wallet SATS` has a wallet pay the fund address (createAction:
+the wallet picks the coins, pays the fee, keeps its change, and may ask you
+to approve), waits for the block that mines the payment and imports it.
+The wallet is the home's own, or `-wallet URL` for a home with an embedded
+key. A payment the wait does not import is at the fund address: `fund
+-txid TXID` imports it once mined (exit 3 says so).
+
+A put signs through the wallet about ten times (the entry, its pieces, the
+hold, the funding trees). Measured with a wallet on the wire on one host, a
+home put 1,164 small objects a second against 1,496 with the key in the
+home (64 puts in flight; 582 against 907 with 16): no change to
+`hold_ahead` is needed ([benchmarks.md](benchmarks.md#a-wallet-on-the-wire)).
+`payee settle` takes payments into an embedded wallet only.
+
 ### Checks
 
 `doctor` reports the home, the fee policy in force and whether everything
@@ -205,6 +240,15 @@ owner is never held. `-only-writer KEY` (repeatable) turns that around:
 only the writers named are applied and every other writer the token names is
 held, so a writer added outside that service is held too; `-only-writer -`
 holds every writer.
+
+With `org` in `config.json` (a borg organization: `hall`, `origin`,
+`hosts`), `anchor` asks the organization, through borg's enforce (strict),
+whether each writer the token names, and not held already, holds
+`bstore/write/<bucket id>` now. A writer not allowed, or one the
+organization cannot be read for, is held with the reason, and each signed
+receipt is kept under the home's `receipts/`. `-hold-writer` and
+`-only-writer` still apply first. The receipt is signed by the home's
+identity, in its wallet.
 
 `-add-writer` and `-remove-writer` change the writers the next token
 names; a writer is removed only when the map names none of its entries.

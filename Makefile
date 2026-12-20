@@ -66,7 +66,8 @@ licences-update:
 # The direct dependencies, asserted rather than intended:
 #  - go.mod and go.sum are tidy, and no module is replaced;
 #  - the direct set is exactly go-sdk, bcommon, bcommon's devkit
-#    (imported only by tests and the devchain and vectors commands) and
+#    (imported only by tests and the devchain and vectors commands), borg
+#    (its enforce decides a home's writers under config key org) and
 #    the AWS SDK for Go v2 modules the S3 client (bstore cp) speaks
 #    through, with smithy-go for its error types, and minio's crc64nvme
 #    (Apache-2.0): the gateway checks the AWS CLI's default checksum,
@@ -79,6 +80,7 @@ licences-update:
 DEPS_DIRECT := github.com/aws/aws-sdk-go-v2 github.com/aws/aws-sdk-go-v2/config github.com/aws/aws-sdk-go-v2/feature/s3/manager \
                github.com/aws/aws-sdk-go-v2/service/s3 github.com/aws/smithy-go \
                github.com/bsv-blockchain/go-sdk github.com/lightwebinc/bcommon github.com/lightwebinc/bcommon/devkit \
+               github.com/lightwebinc/borg \
                github.com/minio/crc64nvme
 DEPS_SDK    := github.com/bsv-blockchain/go-sdk v1.7.11
 

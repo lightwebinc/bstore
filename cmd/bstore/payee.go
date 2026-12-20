@@ -48,6 +48,10 @@ func (g *global) openPayee(ctx context.Context) (*payeecmd.Session, error) {
 		return nil, err
 	}
 	w := h.pub.Wallet()
+	if w == nil {
+		h.close()
+		return nil, usage("payee settle takes payments into the home's embedded wallet, and this home's key is in a wallet of its own (config key wallet): settle from a home with an embedded wallet")
+	}
 	p := &purse.Purse{Embedded: w, Settler: h.view.Settler, Chain: h.view.Chain, Headers: h.view.Headers, Wait: 10 * time.Minute}
 	return &payeecmd.Session{Payer: p, Record: book.Record(), Pool: w.Pool, Close: h.close}, nil
 }

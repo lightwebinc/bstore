@@ -42,7 +42,7 @@ type authClient struct {
 }
 
 // swapPurse is the AuthFetch's wallet: the purse of the call in flight.
-type swapPurse struct{ *purse.Purse }
+type swapPurse struct{ payWallet }
 
 func newAuthClient(p *Publisher, hc *http.Client) *authClient {
 	if hc == nil {
@@ -162,8 +162,10 @@ var ErrOverBudget = errors.New("publish: the price is over the budget")
 var ErrCannotPay = errors.New("publish: this identity cannot pay now")
 
 // purse is the wallet of one call: it pays from pool, which is the
-// identity's pool or a payment pool of one small coin (paycoins.go).
-func (a *authClient) purse(ctx context.Context, maxPay uint64, pool *bwallet.Pool) *purse.Purse {
+// identity's pool or a payment pool of one small coin (paycoins.go). The
+// embedded wallet pays through bcommon's purse; a key held by a wallet
+// outside the home pays through poolPurse, from the same pool.
+func (a *authClient) purse(ctx context.Context, maxPay uint64, pool *bwallet.Pool) payWallet {
 	p := a.p
 	tip := uint32(0)
 	if h, err := p.bestHeader(ctx); err == nil {
@@ -172,6 +174,9 @@ func (a *authClient) purse(ctx context.Context, maxPay uint64, pool *bwallet.Poo
 	newPayer := func() *producer.Payer {
 		return &producer.Payer{Pool: pool, Tip: tip, Keys: map[string]*bwallet.Signer{p.signer.IdentityHex(): p.signer},
 			Kept: p.kept, Settler: p.cfg.Settler, Chain: p.cfg.Chain, Fees: p.fees(), Note: p.note, Poll: p.cfg.Poll}
+	}
+	if p.wallet == nil {
+		return &poolPurse{Signer: p.signer, newPayer: newPayer, fees: p.fees(), maxPay: maxPay}
 	}
 	return &purse.Purse{Embedded: p.wallet, NewPayer: newPayer, Fees: p.fees(), MaxPay: maxPay,
 		Settler: p.cfg.Settler, Chain: p.cfg.Chain, Wait: 10 * time.Minute, Poll: 250 * time.Millisecond}
@@ -202,13 +207,13 @@ func (a *authClient) do(ctx context.Context, method, url string, headers map[str
 func (a *authClient) once(ctx context.Context, method, url string, headers map[string]string, body []byte, maxPay uint64, limit int64) (*Call, error) {
 	// A call that may pay takes a small coin of its own, when one is
 	// ready: a payment the payee refuses holds only that coin.
-	pool, done := a.p.wallet.Pool, func() {}
+	pool, done := a.p.pool, func() {}
 	var coin *bwallet.Output
 	if maxPay > 0 {
 		pool, done, coin = a.p.payPool(ctx, maxPay)
 	}
 	defer done()
-	small := pool != a.p.wallet.Pool
+	small := pool != a.p.pool
 	if coin != nil {
 		// The coin's use is recorded before the call: a stop after a
 		// payment left and before it is recorded leaves this, and the coin
@@ -223,7 +228,7 @@ func (a *authClient) once(ctx context.Context, method, url string, headers map[s
 		a.paying = &swapPurse{}
 		a.af = authhttp.New(a.paying, authhttp.WithoutLogging(), authhttp.WithHttpClient(a.hc))
 	}
-	a.paying.Purse = pu
+	a.paying.payWallet = pu
 	a.sent.header, a.sent.status, a.sent.retryAfter = "", 0, ""
 	if v := headers["x-bsv-payment"]; v != "" {
 		a.sent.header = v
@@ -355,12 +360,12 @@ func (ap *authPool) client(raw string) *authClient {
 // change becomes spendable once it has mined.
 func (p *Publisher) CollectChange(ctx context.Context) {
 	p.proveCoins(ctx)
-	for _, txid := range p.wallet.Pool.UnprovenTxids() {
+	for _, txid := range p.pool.UnprovenTxids() {
 		mp, height, err := p.cfg.Chain.Proof(ctx, txid)
 		if err != nil {
 			continue
 		}
-		_, _ = p.wallet.Pool.Prove(txid, funding.BumpHex(mp), height)
+		_, _ = p.pool.Prove(txid, funding.BumpHex(mp), height)
 	}
 }
 
@@ -406,7 +411,7 @@ func (p *Publisher) ReconcilePayments(ctx context.Context) int {
 	settled := map[string]bool{}
 	for _, r := range pays {
 		if mp, height, err := p.cfg.Chain.Proof(ctx, r.Txid); err == nil {
-			_, _ = p.wallet.Pool.Prove(r.Txid, funding.BumpHex(mp), height)
+			_, _ = p.pool.Prove(r.Txid, funding.BumpHex(mp), height)
 			settled[r.Txid] = true
 			continue
 		}
@@ -525,9 +530,9 @@ func (p *Publisher) ReleasePayment(txid string) bool {
 
 // dropChange removes from the pool the outputs of txid it holds.
 func (p *Publisher) dropChange(txid string) {
-	for _, o := range p.wallet.Pool.Outputs() {
+	for _, o := range p.pool.Outputs() {
 		if o.TxID == txid {
-			_, _ = p.wallet.Pool.Remove(o)
+			_, _ = p.pool.Remove(o)
 		}
 	}
 }

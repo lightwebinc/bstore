@@ -36,7 +36,7 @@ type target struct {
 	srv  *httptest.Server
 }
 
-func newTarget(t *testing.T) *target {
+func newTarget(t testing.TB) *target {
 	tg := &target{got: map[string][][32]byte{}}
 	tg.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if tg.down.Load() {

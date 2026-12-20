@@ -66,7 +66,7 @@ do not apply from v1.7.5.
 LICENSE-THIRD-PARTY is GENERATED from what the binaries link (make
 licences checks it) and holds every Go module's licence text. Section
 4(d) of the Apache License asks for more than its text: where a module
-ships a NOTICE file, its attribution notices travel too. Six of the
+ships a NOTICE file, its attribution notices travel too. Seven of the
 modules bstore links ship one (bcommon's devkit ships bcommon's), and
 their attribution notices are these:
 
@@ -83,6 +83,10 @@ their attribution notices are these:
 
   github.com/lightwebinc/bcommon
     bcommon
+    Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+  github.com/lightwebinc/borg
+    borg
     Copyright 2026 Lightweb Inc. (https://lightweb.net)
 
   github.com/bsv-blockchain/go-sdk

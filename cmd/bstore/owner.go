@@ -153,6 +153,13 @@ applies only the writers named and holds every other writer the token
 names, so a writer added outside the service that checks permissions is
 held too; -only-writer - holds them all.
 
+With org in config.json (a borg organization: hall, origin, hosts), each
+writer the token names, and not held already, is asked of the organization
+under bstore/write/<bucket id> (borg's enforce, strict) before its entries
+are applied: a writer not allowed now, or one the organization cannot be
+read for, is held, with the reason. Each signed receipt is kept under the
+home's receipts/.
+
 A token reaches the hosts with its proof, so a run normally waits for the
 block that mines it. -no-wait returns as soon as the settlement leg has
 taken the token: it stays recorded, and the next anchor (with or without
@@ -205,6 +212,9 @@ func cmdAnchor(ctx context.Context, g *global, args []string) error {
 			o.Only = append(o.Only, k)
 		}
 	}
+	if o.Decide, err = h.writerDecider(ch); err != nil {
+		return err
+	}
 	rep, err := h.tool.Anchor(ctx, c, o)
 	if rep != nil {
 		if rep.Plan != nil || rep.Sent == "" {
@@ -238,6 +248,9 @@ func cmdAnchor(ctx context.Context, g *global, args []string) error {
 		}
 		for _, x := range rep.Hosts {
 			g.say("%s", x)
+		}
+		for _, d := range rep.Denied {
+			g.say("not allowed by the organization: writer %s", d)
 		}
 		for _, w := range rep.Held {
 			g.say("held, not applied this run: the entries of writer %s", short(w))
