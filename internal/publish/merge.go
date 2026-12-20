@@ -32,7 +32,7 @@ var (
 func (p *Publisher) MergeCoins(ctx context.Context) (int, error) {
 	pay := p.newPayer(ctx)
 	small := 0
-	for _, o := range p.wallet.Pool.Outputs() {
+	for _, o := range p.pool.Outputs() {
 		if o.Spendable(pay.Tip) && o.Satoshis > 0 && o.Satoshis < mergeBelow {
 			small++
 		}

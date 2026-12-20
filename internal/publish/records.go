@@ -194,7 +194,7 @@ func (p *Publisher) PublishOutcome(ctx context.Context, o *storerec.Outcome) (st
 		return "", err
 	}
 	defer p.releaseTree(tree)
-	tx, err := carrier.Mint(ctx, p.wallet, p.wallet.Originator, carrierParams(storerec.OutcomeDerivation), rec, tree, vout)
+	tx, err := carrier.Mint(ctx, p.signer, p.signer.Originator, carrierParams(storerec.OutcomeDerivation), rec, tree, vout)
 	if err != nil {
 		return "", err
 	}

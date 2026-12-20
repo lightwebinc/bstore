@@ -3,6 +3,40 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## 0.49.0 - 2026-12-20
+
+### Added
+
+- A home's identity key can be held by a BRC-100 wallet you already run on
+  the same machine: `bstore init -wallet wire:URL` (the wallet wire at
+  `http://`, a desktop wallet's JSON interface at `json+http://`; loopback
+  only), config key `wallet`. No key is written in the home: the wallet's
+  identity key is pinned in `keyholder.json`, and a wallet that later
+  answers another key, at open or on any later answer in the run, is
+  refused, as is a fund key that differs from the one derived at open; the
+  wire client follows no redirect. The wallet derives every key and makes
+  every signature; the pool stays in the home, and paid calls pay from it.
+  `payee settle` stays with an embedded wallet.
+- `bstore fund -from-wallet SATS [-wallet URL]`: a BRC-100 wallet pays the
+  fund address (createAction, bcommon `walletfund`), and the payment is
+  imported once mined. A payment not imported when the wait ends is
+  named, with the `fund -txid` that imports it; an amount other than asked
+  is imported with a warning. `fund` refuses two ways at once, `-blocks`
+  and `-from` included.
+- `bstore s3d` refuses an identity directory whose key is held by a wallet
+  (`keyholder.json`): the gateway signs with an embedded key only.
+- Config key `org` (a borg organization: `hall`, `origin`, `hosts`): with
+  it, `bstore anchor` applies a writer's entries only while borg's
+  enforce (strict) allows the writer `bstore/write/<bucket id>`, and holds
+  any other writer with the reason. Each signed receipt is kept under the
+  home's `receipts/`.
+- `docs/benchmarks.md`, "A wallet on the wire": the put rate with the key
+  on the wire against the key in the home.
+
+### Changed
+
+- bcommon v0.56.1; borg v0.15.0 (enforce).
+
 ## 0.48.2 - 2026-12-16
 
 ### Fixed

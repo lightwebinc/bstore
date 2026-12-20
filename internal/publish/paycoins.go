@@ -83,7 +83,7 @@ func (p *Publisher) PayCoins() (int, uint64) {
 // done puts back what that pool holds after the call: the coin, unspent,
 // to the payment coins; a payment's change to the identity's pool.
 func (p *Publisher) payPool(ctx context.Context, maxPay uint64) (*bwallet.Pool, func(), *bwallet.Output) {
-	main := p.wallet.Pool
+	main := p.pool
 	tip := uint32(0)
 	if h, err := p.bestHeader(ctx); err == nil {
 		tip = h.Height
@@ -146,7 +146,7 @@ func (p *Publisher) putBack(one *bwallet.Pool, path, coin string) {
 		}
 	}
 	if len(change) > 0 {
-		if _, err := p.wallet.Pool.Add(change...); err != nil {
+		if _, err := p.pool.Add(change...); err != nil {
 			p.cfg.Logf("payment pool %s: %v; it is merged on the next start", filepath.Base(path), err)
 			return
 		}
@@ -168,9 +168,9 @@ func (p *Publisher) mergePayPools() {
 	// A payment coin also in the identity's pool (a split stopped between
 	// its two steps) stays a payment coin.
 	for _, c := range coins.Outputs() {
-		for _, o := range p.wallet.Pool.Outputs() {
+		for _, o := range p.pool.Outputs() {
 			if o.Outpoint() == c.Outpoint() {
-				_, _ = p.wallet.Pool.Remove(o)
+				_, _ = p.pool.Remove(o)
 			}
 		}
 	}
@@ -190,7 +190,7 @@ func (p *Publisher) mergePayPools() {
 		if _, err := coins.Add(back...); err != nil {
 			continue
 		}
-		if _, err := p.wallet.Pool.Add(change...); err == nil {
+		if _, err := p.pool.Add(change...); err == nil {
 			_ = os.Remove(path)
 		}
 	}
@@ -246,7 +246,7 @@ func (p *Publisher) returnCoin(c bwallet.Output, small bool) {
 			return
 		}
 	}
-	_ = p.wallet.Pool.Return(c)
+	_ = p.pool.Return(c)
 }
 
 // FillPayCoins splits one coin of the pool into small payment coins for
@@ -320,7 +320,7 @@ func (p *Publisher) splitCoin(ctx context.Context, pay *producer.Payer, value ui
 	// in both, and the next start keeps them with the payment coins.
 	txid := tx.TxID().String()
 	var moved []bwallet.Output
-	for _, o := range p.wallet.Pool.Outputs() {
+	for _, o := range p.pool.Outputs() {
 		if o.TxID == txid && o.Vout < uint32(n) {
 			moved = append(moved, o)
 		}
@@ -335,7 +335,7 @@ func (p *Publisher) splitCoin(ctx context.Context, pay *producer.Payer, value ui
 		return err
 	}
 	for _, o := range moved {
-		_, _ = p.wallet.Pool.Remove(o)
+		_, _ = p.pool.Remove(o)
 	}
 	p.cfg.Logf("payment coins: %d of %d satoshis split off (%s); spendable once mined", len(moved), value, short(txid))
 	return nil

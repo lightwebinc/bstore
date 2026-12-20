@@ -618,7 +618,7 @@ func (p *Publisher) mintPiece(ctx context.Context, bucket string, root [32]byte,
 		if err != nil {
 			return nil, nil, 0, err
 		}
-		o, err := carrier.MintOnce(ctx, p.wallet, p.wallet.Originator, carrierParams(storerec.PieceDerivation), head, data, nil, tree, out)
+		o, err := carrier.MintOnce(ctx, p.signer, p.signer.Originator, carrierParams(storerec.PieceDerivation), head, data, nil, tree, out)
 		if err != nil {
 			return nil, nil, 0, err
 		}
@@ -632,7 +632,7 @@ func (p *Publisher) mintPiece(ctx context.Context, bucket string, root [32]byte,
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	tx, err := carrier.Mint(ctx, p.wallet, p.wallet.Originator, carrierParams(storerec.PieceDerivation), rec, tree, out)
+	tx, err := carrier.Mint(ctx, p.signer, p.signer.Originator, carrierParams(storerec.PieceDerivation), rec, tree, out)
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -787,7 +787,7 @@ func (p *Publisher) mintEntry(ctx context.Context, e *storerec.Entry, rec []byte
 		return nil, nil, nil, err
 	}
 	defer p.releaseTree(tree)
-	tx, err := carrier.Mint(ctx, p.wallet, p.wallet.Originator, carrierParams(storerec.EntryDerivation), rec, tree, vout)
+	tx, err := carrier.Mint(ctx, p.signer, p.signer.Originator, carrierParams(storerec.EntryDerivation), rec, tree, vout)
 	if err != nil {
 		return nil, nil, nil, err
 	}

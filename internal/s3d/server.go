@@ -191,6 +191,9 @@ func New(ctx context.Context, cfg *Config, opts Options) (*Server, error) {
 		if cfg.ReadOnly() {
 			break
 		}
+		if err := embeddedOnly(cfg.IdentityDir(name)); err != nil {
+			return nil, fmt.Errorf("identity %s: %w", name, err)
+		}
 		p, err := publish.Open(ctx, publish.Config{Dir: cfg.IdentityDir(name), OutboxMax: cfg.OutboxBytes,
 			Chain: v.Chain, Known: v.Known, Tip: v.Tip, Settler: v.Settler, Accept: cfg.AcceptPolicy(), Status: status,
 			FeeSource: v.FeeSource, Mainnet: cfg.Mainnet,
@@ -840,4 +843,13 @@ func (s *Server) commitCounts() {
 	s.metrics.set("bstore_publish_commits_total", c.Commits)
 	s.metrics.set("bstore_publish_commit_files_total", c.Files)
 	s.metrics.set("bstore_publish_commit_syncs_total", c.Syncs)
+}
+
+// embeddedOnly refuses an identity directory whose key is held by a wallet
+// of its own (bstore init -wallet): s3d signs with an embedded key only.
+func embeddedOnly(dir string) error {
+	if _, err := os.Stat(filepath.Join(dir, publish.KeyholderFile)); err == nil {
+		return fmt.Errorf("its key is held by a wallet of its own (%s), and s3d signs with an embedded key only", publish.KeyholderFile)
+	}
+	return nil
 }

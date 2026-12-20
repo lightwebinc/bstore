@@ -132,6 +132,11 @@ type Config struct {
 	// lasting identity of its own (a container). See bcommon homelock.
 	TakeLease bool
 	HostID    string
+	// Signer, when set, is the identity's key held by a BRC-100 wallet
+	// outside the directory (a wallet on the wire, or a desktop wallet's
+	// JSON interface): every derivation and signature goes to it, and the
+	// pool stays in WalletDir. Nil opens the embedded wallet in WalletDir.
+	Signer *bwallet.Signer
 	// HoldAhead is how many mined hold outputs of each bounty value are kept
 	// ready, so a put never waits for a block; HoldWait is how long a put
 	// waits for one when none is ready. HoldTree is how many hold outputs
@@ -163,9 +168,12 @@ type Config struct {
 
 // Publisher is one identity's writer.
 type Publisher struct {
-	cfg    Config
+	cfg Config
+	// wallet is the embedded wallet, nil when the key is held outside
+	// (Config.Signer); signer is the key either way, pool the coins.
 	wallet *bwallet.Embedded
 	signer *bwallet.Signer
+	pool   *bwallet.Pool
 
 	mu sync.Mutex // st and every save
 	st *state
@@ -346,14 +354,12 @@ func Open(ctx context.Context, cfg Config) (*Publisher, error) {
 	if err != nil {
 		return nil, err
 	}
-	w, err := bwallet.Open(WalletDir(cfg.Dir), Profile)
+	p, err := openWallet(cfg)
 	if err != nil {
 		lk.release()
 		return nil, fmt.Errorf("wallet: %w", err)
 	}
-	w.Mainnet = cfg.Mainnet
-	w.Originator = "bstore-publisher"
-	p := &Publisher{cfg: cfg, wallet: w, signer: w.Signer(), lock: lk}
+	p.lock = lk
 	p.run, p.stop = context.WithCancel(context.WithoutCancel(ctx))
 	ok := false
 	defer func() {
@@ -374,7 +380,7 @@ func Open(ctx context.Context, cfg Config) (*Publisher, error) {
 		cfg.Logf("publisher state: %d proof(s) recorded by an earlier run cut to the minimal path", n)
 	}
 	p.kept = &producer.Kept{Load: p.loadKept}
-	p.payer = &producer.Payer{Pool: w.Pool, Keys: map[string]*bwallet.Signer{p.signer.IdentityHex(): p.signer},
+	p.payer = &producer.Payer{Pool: p.pool, Keys: map[string]*bwallet.Signer{p.signer.IdentityHex(): p.signer},
 		Kept: p.kept, Settler: cfg.Settler, Chain: cfg.Chain, Fees: p.fees(), Note: p.note, Poll: cfg.Poll, TipFunc: p.tip.Load}
 	p.pieces = p.newTrees(kindPiece, storerec.PieceDerivation, cfg.PieceTree, cfg.PieceAhead)
 	p.ents = p.newTrees(kindEntry, storerec.EntryDerivation, cfg.EntryTree, cfg.EntryAhead)
@@ -571,8 +577,50 @@ func (p *Publisher) Identity() []byte { return p.signer.Identity.Compressed() }
 // IdentityHex is the identity key, 66 hex digits.
 func (p *Publisher) IdentityHex() string { return p.signer.IdentityHex() }
 
-// Wallet is the identity's wallet.
+// Originator is the BRC-100 originator the publisher's wallet calls are
+// made under.
+const Originator = "bstore-publisher"
+
+// KeyholderFile is the file, in an identity's directory, that names the BRC-100 wallet that
+// holds the identity key (bstore init -wallet): the directory holds no key.
+const KeyholderFile = "keyholder.json"
+
+// openWallet is a Publisher over the identity's wallet: the embedded one
+// in WalletDir, or cfg.Signer's wallet with the pool in WalletDir.
+func openWallet(cfg Config) (*Publisher, error) {
+	if s := cfg.Signer; s != nil {
+		if s.Interface == nil || s.Identity == nil {
+			return nil, errors.New("publish: an external wallet needs its wallet and its identity key")
+		}
+		pool, err := bwallet.OpenPool(WalletDir(cfg.Dir), Profile)
+		if err != nil {
+			return nil, err
+		}
+		signer := *s
+		signer.Mainnet, signer.Profile = cfg.Mainnet, Profile
+		if signer.Originator == "" {
+			signer.Originator = Originator
+		}
+		return &Publisher{cfg: cfg, signer: &signer, pool: pool}, nil
+	}
+	w, err := bwallet.Open(WalletDir(cfg.Dir), Profile)
+	if err != nil {
+		return nil, err
+	}
+	w.Mainnet = cfg.Mainnet
+	w.Originator = Originator
+	return &Publisher{cfg: cfg, wallet: w, signer: w.Signer(), pool: w.Pool}, nil
+}
+
+// Wallet is the identity's embedded wallet, or nil when its key is held
+// by a wallet outside the home (Config.Signer).
 func (p *Publisher) Wallet() *bwallet.Embedded { return p.wallet }
+
+// Signer is the identity's key, wherever its wallet is.
+func (p *Publisher) Signer() *bwallet.Signer { return p.signer }
+
+// Pool is the identity's coin pool.
+func (p *Publisher) Pool() *bwallet.Pool { return p.pool }
 
 // Outbox is what the identity has not delivered yet.
 func (p *Publisher) Outbox() *Outbox { return p.outbox }
@@ -621,7 +669,7 @@ func (p *Publisher) newTrees(kind string, d pushdrop.Derivation, count, ahead in
 	return &producer.Trees{Payer: p.payer, State: treeState{p, kind}, Identity: p.signer.IdentityHex(),
 		Count: count, Sats: 1, Funder: "pool", Ahead: uint32(ahead),
 		Lock: func(ctx context.Context) (*script.Script, error) {
-			return carrier.FundingLock(ctx, p.wallet, p.wallet.Originator, carrierParams(d))
+			return carrier.FundingLock(ctx, p.signer, p.signer.Originator, carrierParams(d))
 		},
 		Change: p.signer.FundScript, Facade: keptFacade(), Topic: "tm_bstore_kept",
 		Prepare: func(tree funding.Tree, coin bwallet.Output) error { return p.prepareTree(kind, tree, coin) }}

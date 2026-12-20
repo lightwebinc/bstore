@@ -153,6 +153,10 @@ install to use:
    the payment has a block.
 4. Use it: make a bucket, put, read.
 
+A BRC-100 wallet you already run can hold the key and pay in:
+`bstore init ... -wallet wire:json+http://127.0.0.1:3321`, then `bstore
+fund -from-wallet SATS` ([usage.md](usage.md#a-wallet-of-your-own)).
+
 A node of your own is the better chain view (`-chain asset:URL`): it
 removes the one thing WhatsOnChain is trusted for, its word that an output
 is unspent. Every backend is a setting
