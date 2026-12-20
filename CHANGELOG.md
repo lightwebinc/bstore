@@ -35,7 +35,13 @@ until 1.0, a minor release may change the configuration.
 
 ### Changed
 
-- bcommon v0.56.1; borg v0.15.0 (enforce).
+- bcommon v0.59.0; borg v0.15.0 (enforce).
+
+### Fixed
+
+- A home or gateway with many puts in flight could die with `concurrent
+  map read and map write` in bcommon's kept-transaction cache (in 0.48.2
+  and before): bcommon v0.59.0 makes it safe for concurrent use.
 
 ## 0.48.2 - 2026-12-16
 
