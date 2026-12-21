@@ -153,6 +153,29 @@ fund address another amount than asked is imported as paid, with a warning.
 `fund` takes one way at a time: `-from-wallet` with `-txid`, `-beef`,
 `-blocks` or `-from` is a usage error.
 
+`withdraw` pays the home's free coin back to a BRC-100 wallet, BRC-29 to
+the wallet's identity key: the home's own wallet, or `-wallet URL` (on a
+home whose key a wallet holds, another wallet only with `-wallet-any`). It
+takes no address and no key.
+
+```bash
+bstore withdraw                 # what it would pay; spends nothing
+bstore withdraw -yes            # every free coin, less the fee
+bstore withdraw -sats 5000 -yes # 5000, the change back to the pool
+```
+
+Free coin is mined pool coin locked to the fund key that no record names.
+Hold outputs, funding trees, payment coins and change not mined yet stay.
+So does a fee for each spend the home still owes: each live race (it
+settles or reclaims its hold output) and each hold output no put has
+taken (it is reclaimed). The withdrawal is recorded in
+`withdrawals/TXID.json` before its coins leave the pool and before it is
+sent, then handed to the wallet (internalizeAction). A hand-over that
+fails loses nothing (exit 3): `withdraw -redeliver TXID` hands it over
+again. A withdrawal a stopped run recorded is kept out of every other
+spend and sent by the next `withdraw -yes`; one the network refuses gives
+its coins back to the pool.
+
 A put signs through the wallet about ten times (the entry, its pieces, the
 hold, the funding trees). Measured with a wallet on the wire on one host, a
 home put 1,164 small objects a second against 1,496 with the key in the

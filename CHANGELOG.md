@@ -3,6 +3,21 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## 0.50.0 - 2026-12-21
+
+### Added
+
+- `bstore withdraw [-wallet URL] [-sats N] [-yes]`: pays the home's free
+  coin back to a BRC-100 wallet, BRC-29 to the wallet's identity key, and
+  hands the payment to it (internalizeAction), as bbox and blogs do. Coin
+  a wallet paid in with `fund -from-wallet` can now go back. Only mined
+  pool coin locked to the fund key that no record names is paid; a fee
+  for each live race and each untaken hold output stays in the pool.
+  Each withdrawal is recorded in `withdrawals/TXID.json` before its coins
+  leave the pool; every open of the home keeps a recorded, unsent
+  withdrawal's coins out of the pool, and the next `withdraw -yes` sends
+  it. `withdraw -redeliver TXID` hands one over again.
+
 ## 0.49.1 - 2026-12-20
 
 ### Fixed

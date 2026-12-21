@@ -61,6 +61,7 @@ an identity (a home):
                               mine N blocks to the fund address
   fund -from H [-to H]        coinbase: only on a regtest chain you run (development and tests);
                               take coinbase paying the fund address in blocks H.. into the pool
+  withdraw [-sats N] [-yes]   pay the pool's free coin back to a BRC-100 wallet (BRC-29)
   doctor                      the home, what is owed, and whether everything answers; reads only
   terms URL                   a provider's front terms, or a host's ls_bstore terms
 
@@ -224,6 +225,7 @@ func init() {
 		"settle":    cmdSettle,
 		"sync":      cmdSync,
 		"terms":     cmdTerms,
+		"withdraw":  cmdWithdraw,
 	}
 }
 
