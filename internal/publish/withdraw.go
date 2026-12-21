@@ -40,8 +40,13 @@ type Withdrawal struct {
 	Change []bwallet.Output `json:"change,omitempty"`
 	// Sent is set once the settlement leg took the payment; Delivered once
 	// the wallet took it.
-	Sent      bool `json:"sent,omitempty"`
-	Delivered bool `json:"delivered,omitempty"`
+	Sent bool `json:"sent,omitempty"`
+	// SubmittedAt and SubmittedHeight are written, synced, before the
+	// payment is first handed to the settlement leg: from then on it may
+	// be in some mempool whatever the leg answered.
+	SubmittedAt     time.Time `json:"submittedAt,omitzero"`
+	SubmittedHeight uint32    `json:"submittedHeight,omitempty"`
+	Delivered       bool      `json:"delivered,omitempty"`
 	// Refused is why the payment never mines (another spend of one of its
 	// coins mined, or it was cancelled): its unspent coins are back in the
 	// pool, and it is not handed over.
@@ -52,6 +57,15 @@ type Withdrawal struct {
 // Unsent reports whether a withdrawal is recorded and neither sent nor
 // refused: its coins are the withdrawal's, out of the pool.
 func (n *Withdrawal) Unsent() bool { return !n.Sent && n.Refused == "" }
+
+// RecordError is a withdrawal record that does not read.
+type RecordError struct {
+	Path string
+	Err  error
+}
+
+func (e *RecordError) Error() string { return e.Path + ": " + e.Err.Error() }
+func (e *RecordError) Unwrap() error { return e.Err }
 
 var txidPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
@@ -131,7 +145,7 @@ func Withdrawals(dir string) ([]*Withdrawal, error) {
 		}
 		n, err := ReadWithdrawal(dir, txid)
 		if err != nil {
-			return nil, err
+			return nil, &RecordError{Path: WithdrawalPath(dir, txid), Err: err}
 		}
 		out = append(out, n)
 	}
@@ -145,8 +159,12 @@ func Withdrawals(dir string) ([]*Withdrawal, error) {
 // next withdraw -yes sends the withdrawal.
 func (p *Publisher) HoldWithdrawn() error {
 	all, err := Withdrawals(p.cfg.Dir)
+	var re *RecordError
+	if errors.As(err, &re) {
+		return fmt.Errorf("%w: the withdrawal record %s does not read; repair it (its txid is its name), or move it out of withdrawals/ only once the chain view shows that txid unmined and every coin it named unspent", err, re.Path)
+	}
 	if err != nil {
-		return fmt.Errorf("%w (a withdrawal record under %s does not read: repair it from its notice in the operator's log, or move it out of withdrawals/ once the chain view shows its txid unmined and its coins unspent)", err, filepath.Join(p.cfg.Dir, "withdrawals"))
+		return err
 	}
 	for _, n := range all {
 		if !n.Unsent() {

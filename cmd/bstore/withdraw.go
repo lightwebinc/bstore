@@ -59,9 +59,11 @@ on chain, and withdraw -redeliver TXID hands it over again. A withdrawal a
 stopped run recorded and did not send keeps its coins out of every other
 spend and is sent by the next withdraw -yes or -redeliver. It is given up,
 its unspent coins back in the pool, only when another spend of one of its
-coins has mined; or by withdraw -cancel TXID, which the chain view must
-show never took it (unknown, every coin unspent), and never once the wallet
-took it.`
+coins has mined 6 blocks deep; or by withdraw -cancel TXID, which the chain
+view must show never took it (unknown, every coin unspent), 6 blocks after
+it was first handed to the leg, and never once a leg or the wallet took
+it. One given up that the chain later shows mined is handed over by
+-redeliver.`
 
 var txidPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
@@ -519,12 +521,30 @@ func (wd *withdrawer) send(ctx context.Context, n *publish.Withdrawal) error {
 	if err != nil {
 		return err
 	}
+	// Marked submitted, durably, before the leg sees it: a leg that times
+	// out or answers nothing may still have passed it on, so from here a
+	// cancel waits for blocks (cancelDepth).
+	if n.SubmittedHeight == 0 {
+		tip, err := wd.h.view.Tip.CurrentHeight(ctx)
+		if err != nil {
+			return fmt.Errorf("header source: %w", err)
+		}
+		n.SubmittedAt, n.SubmittedHeight = time.Now().UTC(), max(tip, 1)
+		if err := publish.WriteWithdrawal(wd.g.home, n); err != nil {
+			return err
+		}
+	}
 	serr := wd.settler.Submit(ctx, tx)
-	if why := wd.refusal(ctx, tx); why != "" {
+	why, pending := wd.refusal(ctx, tx)
+	if why != "" {
 		return wd.refuse(ctx, n, why)
 	}
 	if serr != nil && !wd.known(ctx, tx, serr) {
-		return incomplete("withdrawal %s is recorded and was not sent (%v); its coins stay held: run bstore withdraw -yes, or withdraw -redeliver %s, again to send it; if the chain view shows it never took it, withdraw -cancel %s gives its coins back", n.Txid, serr, n.Txid, n.Txid)
+		msg := fmt.Sprintf("withdrawal %s is recorded and was not sent (%v); its coins stay held", n.Txid, serr)
+		if pending != "" {
+			msg += "; " + pending + ": it is given up, its other coins back in the pool, once that spend is " + fmt.Sprint(conflictDepth) + " blocks deep"
+		}
+		return incomplete("%s; run bstore withdraw -yes, or withdraw -redeliver %s, again to send it; withdraw -cancel %s gives its coins back once the chain view shows it never took it, %d blocks after it was submitted", msg, n.Txid, n.Txid, cancelDepth)
 	}
 	// The change is the pool's from here, spendable once it mines; it is
 	// added before the record says sent, and adding it twice adds it once.
@@ -569,28 +589,45 @@ func withdrawalTx(n *publish.Withdrawal) (*transaction.Transaction, error) {
 	return tx, nil
 }
 
+// conflictDepth is how deep another spend of a withdrawal's coin must be
+// before the withdrawal is given up: a reorganization shallower than it
+// could still put the withdrawal back in play.
+const conflictDepth = 6
+
+// cancelDepth is how many blocks after a withdrawal was submitted a cancel
+// waits: a leg or a node that took it would have had it mined by then.
+const cancelDepth = 6
+
 // refusal is why the network will never mine tx, or "" while it still
-// might: only a mined transaction other than tx spending one of its
-// inputs. A spender the chain view shows unmined could still lose to tx,
-// so it is no refusal.
-func (wd *withdrawer) refusal(ctx context.Context, tx *transaction.Transaction) string {
+// might: only a transaction other than tx spending one of its inputs,
+// mined conflictDepth blocks deep. pending names such a spend not yet that
+// deep.
+func (wd *withdrawer) refusal(ctx context.Context, tx *transaction.Transaction) (why, pending string) {
 	txid := tx.TxID().String()
 	if _, _, err := wd.chain.Proof(ctx, txid); err == nil {
-		return ""
+		return "", ""
 	}
+	tip, terr := wd.h.view.Tip.CurrentHeight(ctx)
 	for _, in := range tx.Inputs {
 		if in.SourceTXID == nil {
 			continue
 		}
+		coin := fmt.Sprintf("%s.%d", in.SourceTXID, in.SourceTxOutIndex)
 		by, err := wd.chain.Spender(ctx, in.SourceTXID.String(), in.SourceTxOutIndex)
 		if err != nil || by == "" || by == txid {
 			continue
 		}
-		if _, _, err := wd.chain.Proof(ctx, by); err == nil {
-			return fmt.Sprintf("coin %s.%d is spent by %s, which has mined", in.SourceTXID, in.SourceTxOutIndex, by)
+		_, height, err := wd.chain.Proof(ctx, by)
+		switch {
+		case err != nil:
+			pending = fmt.Sprintf("coin %s is spent by %s, not mined", coin, by)
+		case terr != nil || height == 0 || tip+1 < height+conflictDepth:
+			pending = fmt.Sprintf("coin %s is spent by %s, mined under %d blocks deep", coin, by, conflictDepth)
+		default:
+			return fmt.Sprintf("coin %s is spent by %s, mined %d blocks deep", coin, by, tip+1-height), ""
 		}
 	}
-	return ""
+	return "", pending
 }
 
 // refuse marks a withdrawal refused, gives back to the pool each of its
@@ -673,11 +710,20 @@ func (wd *withdrawer) redeliver(ctx context.Context, w wallet.Interface, url, re
 	if err != nil {
 		return err
 	}
-	if n.Refused != "" {
-		return refused("withdrawal %s was refused by the network (%s): it never mines, and it is not handed over", txid, n.Refused)
-	}
 	if n.Recipient != recipient {
 		return usage("withdrawal %s pays the wallet whose identity key is %s, and the wallet at %s answers %s: hand it to that wallet", txid, n.Recipient, url, recipient)
+	}
+	if n.Refused != "" {
+		// Given up, and mined after all (a cancel or a refusal the chain
+		// overturned): its coins are spent by it, its change is the home's,
+		// and the wallet is owed it.
+		if _, _, err := wd.chain.Proof(ctx, txid); err != nil {
+			return refused("withdrawal %s was given up (%s) and the chain view does not show it mined: it is not handed over", txid, n.Refused)
+		}
+		if err := wd.reinstate(n); err != nil {
+			return err
+		}
+		wd.g.say("withdrawal %s was given up and has mined after all: its coins are out of the pool and it is handed over", txid)
 	}
 	if !n.Sent {
 		if err := wd.send(ctx, n); err != nil {
@@ -707,6 +753,17 @@ func (wd *withdrawer) cancel(ctx context.Context, txid string) error {
 		return refused("withdrawal %s is already given up (%s)", txid, n.Refused)
 	case n.Delivered:
 		return refused("withdrawal %s was taken by the wallet, which may broadcast it: it is not cancelled", txid)
+	case n.Sent:
+		return refused("withdrawal %s was sent: a leg took it, and it may still mine; it is not cancelled", txid)
+	}
+	if n.SubmittedHeight != 0 {
+		tip, err := wd.h.view.Tip.CurrentHeight(ctx)
+		if err != nil {
+			return incomplete("header source: %v: nothing is cancelled", err)
+		}
+		if tip < n.SubmittedHeight+cancelDepth {
+			return incomplete("withdrawal %s was handed to the settlement leg at height %d, and a leg or a node may hold it: it can be cancelled from height %d (now %d)", txid, n.SubmittedHeight, n.SubmittedHeight+cancelDepth, tip)
+		}
 	}
 	k := wd.h.view.Known
 	if k == nil {
@@ -745,4 +802,22 @@ func (wd *withdrawer) cancel(ctx context.Context, txid string) error {
 	}
 	wd.g.out("withdrawal %s cancelled: %d coin(s), %d satoshis, back in the pool", txid, len(n.Coins), sumOf(n.Coins))
 	return nil
+}
+
+// reinstate takes back a given-up withdrawal the chain shows mined: its
+// coins out of the pool, its change in, its record sent.
+func (wd *withdrawer) reinstate(n *publish.Withdrawal) error {
+	pool := wd.h.pub.Pool()
+	for _, o := range n.Coins {
+		if _, err := pool.Remove(o); err != nil {
+			return fmt.Errorf("withdrawal %s: take its coin %s out of the pool: %w", n.Txid, o.Outpoint(), err)
+		}
+	}
+	if len(n.Change) > 0 {
+		if _, err := pool.Add(n.Change...); err != nil {
+			return err
+		}
+	}
+	n.Refused, n.Sent = "", true
+	return publish.WriteWithdrawal(wd.g.home, n)
 }

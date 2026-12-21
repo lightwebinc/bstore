@@ -17,8 +17,9 @@ until 1.0, a minor release may change the configuration.
   is recorded in `withdrawals/TXID.json` before its coins leave the pool;
   every open of the home keeps a recorded, unsent withdrawal's coins out
   of the pool, and the next `withdraw -yes` sends it. It is given up only
-  once a conflicting spend has mined, or by `withdraw -cancel TXID` when
-  the chain view shows it never taken. `withdraw -redeliver TXID` hands
+  once a conflicting spend is mined 6 blocks deep, or by `withdraw -cancel
+  TXID` when the chain view shows it never taken (refused once sent, and
+  6 blocks after it was first submitted). `withdraw -redeliver TXID` hands
   one over again.
 
 ## 0.49.1 - 2026-12-20

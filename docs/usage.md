@@ -183,9 +183,13 @@ recorded, or one the leg did not take, keeps its coins out of every other
 spend (each open of the home takes them out again, so a `fund -txid` or
 `fund -from` that re-adds one meanwhile is safe) and is sent by the next
 `withdraw -yes`. It is given up, its unspent coins back in the pool, only
-once another spend of one of its coins has mined, or by `withdraw -cancel
-TXID`, which needs the chain view to show the payment unknown and every
-coin unspent, and is refused once the wallet took it.
+once another spend of one of its coins has mined 6 blocks deep, or by
+`withdraw -cancel TXID`. A cancel needs the chain view to show the payment
+unknown and every coin unspent; it is refused once a leg took the payment
+or the wallet did, and waits 6 blocks after the payment was first handed
+to the leg (the record marks that before the hand-off). A given-up
+withdrawal the chain later shows mined is handed to the wallet by
+`withdraw -redeliver TXID`, its coins taken out of the pool again.
 
 A put signs through the wallet about ten times (the entry, its pieces, the
 hold, the funding trees). Measured with a wallet on the wire on one host, a

@@ -345,7 +345,7 @@ func TestWithdrawConflict(t *testing.T) {
 	if s := poolSats(t, home); s != 5000 {
 		t.Fatalf("pool %d: the held coin came back", s)
 	}
-	if _, errb, code := runCLI(t, home, "withdraw", "-cancel", n.Txid); code != exitRefused || !strings.Contains(errb, "is spent by") {
+	if _, errb, code := runCLI(t, home, "withdraw", "-cancel", n.Txid); code != exitIncomplete || !strings.Contains(errb, "can be cancelled from height") {
 		t.Fatalf("cancel with a spent coin: exit %d %s", code, errb)
 	}
 	// The conflict mines (a mined transaction is named the spender).
@@ -358,8 +358,17 @@ func TestWithdrawConflict(t *testing.T) {
 		t.Fatal("no mined transaction to name")
 	}
 	chain.SpendElsewhere(c.TxID, c.Vout, mined)
-	if _, errb, code := runCLI(t, home, "withdraw", "-redeliver", n.Txid); code != exitRefused || !strings.Contains(errb, "which has mined") {
-		t.Fatalf("a mined conflict: exit %d %s", code, errb)
+	if _, errb, code := runCLI(t, home, "withdraw", "-yes"); code != exitIncomplete || !strings.Contains(errb, "under 6 blocks deep") {
+		t.Fatalf("a shallow mined conflict: exit %d %s", code, errb)
+	}
+	if got, _ := publish.ReadWithdrawal(home, n.Txid); !got.Unsent() || got.SubmittedHeight == 0 {
+		t.Fatalf("given up on a shallow conflict, or not marked submitted: %+v", got)
+	}
+	if _, err := chain.Generate(6, "mfWxJ45yp2SFn7UciZyNpvDKrzbhyfKrY8"); err != nil {
+		t.Fatal(err)
+	}
+	if _, errb, code := runCLI(t, home, "withdraw", "-redeliver", n.Txid); code != exitRefused || !strings.Contains(errb, "blocks deep") {
+		t.Fatalf("a deep conflict: exit %d %s", code, errb)
 	}
 	if got, _ := publish.ReadWithdrawal(home, n.Txid); got.Refused == "" || got.Sent {
 		t.Fatalf("record after the refusal: %+v", got)
@@ -388,13 +397,24 @@ func TestWithdrawCancel(t *testing.T) {
 	if s := poolSats(t, home); s != 12000 {
 		t.Fatalf("pool %d after the cancel", s)
 	}
-	if _, errb, code := runCLI(t, home, "withdraw", "-redeliver", n.Txid); code != exitRefused || !strings.Contains(errb, "never mines") {
+	if _, errb, code := runCLI(t, home, "withdraw", "-redeliver", n.Txid); code != exitRefused || !strings.Contains(errb, "does not show it mined") {
 		t.Fatalf("redeliver a cancelled one: exit %d %s", code, errb)
+	}
+	// One sent and not taken by the wallet is never cancelled: a leg took
+	// it, and it may still mine.
+	key.mu.Lock()
+	key.refuse = errors.New("not now")
+	key.mu.Unlock()
+	out, _, _ = runCLI(t, home, "withdraw", "-sats", "500", "-yes")
+	if m := withdrawTxid.FindStringSubmatch(out); m == nil {
+		t.Fatalf("withdraw:\n%s", out)
+	} else if _, errb, code := runCLI(t, home, "withdraw", "-cancel", m[1]); code != exitRefused || !strings.Contains(errb, "was sent") {
+		t.Fatalf("cancel a sent one: exit %d %s", code, errb)
 	}
 	// One sent and taken by the wallet is never cancelled.
 	out, _, _ = runCLI(t, home, "withdraw", "-sats", "1000", "-yes")
 	m := withdrawTxid.FindStringSubmatch(out)
-	if m == nil || len(key.taken()) != 1 {
+	if m == nil || len(key.taken()) != 1 || key.taken()[0] != 1000 {
 		t.Fatalf("withdraw:\n%s", out)
 	}
 	if _, errb, code := runCLI(t, home, "withdraw", "-cancel", m[1]); code != exitRefused || !strings.Contains(errb, "taken by the wallet") {
