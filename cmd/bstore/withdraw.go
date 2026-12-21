@@ -20,7 +20,6 @@ import (
 	"github.com/bsv-blockchain/go-sdk/wallet"
 
 	"github.com/lightwebinc/bcommon/bwallet"
-	"github.com/lightwebinc/bcommon/chainview"
 	"github.com/lightwebinc/bcommon/guard"
 	"github.com/lightwebinc/bcommon/mint"
 	"github.com/lightwebinc/bcommon/nodeapi"
@@ -32,6 +31,7 @@ import (
 
 const withdrawHelp = `usage: bstore withdraw [-wallet URL] [-sats N] [-yes]
        bstore withdraw -redeliver TXID [-wallet URL]
+       bstore withdraw -cancel TXID
 
 Pay this home's free coin back to a BRC-100 wallet: -wallet URL, or the
 wallet the home holds its key in (config key wallet), on this machine
@@ -42,26 +42,28 @@ only with -wallet-any.
 
 Only free coin is paid: mined pool coins locked to this home's fund key.
 Hold outputs, funding trees, payment coins, coin a command or a record has
-taken, and change not mined yet stay. A fee for every spend the home still
-owes is kept in the pool too: each live race (it settles or reclaims its
-hold output) and each hold output no put has taken (it is reclaimed). With
-no -sats every free coin is paid, less the fee and that reserve; -sats N
-pays N and keeps the change, which is spendable once it mines.
+taken, and change not mined yet stay. So does a fee coin for every spend
+the home still owes, each a coin of its own at least what that spend takes:
+a settlement for each open race, a reclaim for each closed or lapsed race
+and each hold output no put has taken, and one sweep of the largest funding
+tree while any is held. Mined coins big enough (and at most twice the
+fee) are left untouched for them; what is still owed is paid back to the fund address as coins of
+those sizes. With no -sats every other free coin is paid, less the fee;
+-sats N pays N and keeps the change, which is spendable once it mines.
 
 Without -yes it prints what it would pay and spends nothing. With -yes the
 withdrawal is recorded in the home (withdrawals/TXID.json) before its coins
 leave the pool and before it is sent; then it is handed to the wallet
 (internalizeAction). A hand-over that fails loses nothing: the coin is paid
 on chain, and withdraw -redeliver TXID hands it over again. A withdrawal a
-stopped run recorded and did not send is sent by the next withdraw -yes or
--redeliver; one the network refuses gives its coins back to the pool.`
+stopped run recorded and did not send keeps its coins out of every other
+spend and is sent by the next withdraw -yes or -redeliver. It is given up,
+its unspent coins back in the pool, only when another spend of one of its
+coins has mined; or by withdraw -cancel TXID, which the chain view must
+show never took it (unknown, every coin unspent), and never once the wallet
+took it.`
 
 var txidPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
-// reserveTxSize is the size a fee is kept for, for each spend the home
-// still owes: a settlement of a hold output to 16 payees with a fee input
-// is under it.
-const reserveTxSize = 1000
 
 // derivationToken is a BRC-29 derivation part: padded base64, as a wallet
 // re-encodes it.
@@ -89,11 +91,27 @@ func cmdWithdraw(ctx context.Context, g *global, args []string) error {
 	sats := fs.Uint64("sats", 0, "pay this many satoshis and keep the change (default every free coin, less the fee and the reserve)")
 	yes := fs.Bool("yes", false, "pay; without it, print what would be paid and spend nothing")
 	redeliver := fs.String("redeliver", "", "hand an earlier withdrawal to the wallet again, by its txid; spends nothing new")
+	cancel := fs.String("cancel", "", "give up a withdrawal the network never took, by its txid: its coins go back to the pool")
 	walletAny := fs.Bool("wallet-any", false, "on a home whose key a wallet holds, pay another wallet (warns)")
 	if pos, err := parse(fs, args); err != nil {
 		return err
 	} else if len(pos) > 0 {
 		return usage("withdraw takes flags only: it pays a wallet's identity key, never an address or a key")
+	}
+	if *cancel != "" {
+		if *sats != 0 || *yes || *redeliver != "" || *walletURL != "" {
+			return usage("-cancel takes no other flag")
+		}
+		if !txidPattern.MatchString(*cancel) {
+			return usage("-cancel takes a txid: 64 lowercase hex digits")
+		}
+		h, err := g.open(ctx)
+		if err != nil {
+			return err
+		}
+		defer h.close()
+		wd := &withdrawer{g: g, h: h, chain: h.view.Chain, settler: h.view.Settler, fees: h.pub.Fees()}
+		return wd.cancel(ctx, *cancel)
 	}
 	if *redeliver != "" {
 		if *sats != 0 || *yes {
@@ -196,18 +214,39 @@ func (wd *withdrawer) free(ctx context.Context) ([]bwallet.Output, error) {
 	return out, nil
 }
 
-// reserve is what a withdrawal leaves in the pool for the spends the home
-// still owes, and how many those are.
-func (wd *withdrawer) reserve() (uint64, int, error) {
-	n, err := wd.h.pub.Obligations()
-	if err != nil || n == 0 {
-		return 0, n, err
+// planReserve sets aside a coin for each owed spend's fee: for each fee,
+// largest first, the smallest free coin that covers it and is at most
+// twice it is kept untouched (a mined coin, spendable now, rather than
+// change that waits a block); a fee no such coin covers is made as an
+// output of the withdrawal, so a large coin is paid out, not parked. It answers the coins left to spend, largest
+// first, the coins kept and the outputs to make.
+func planReserve(free []bwallet.Output, fees []uint64) (spend, kept []bwallet.Output, outs []uint64) {
+	fees = append([]uint64(nil), fees...)
+	sort.Slice(fees, func(i, j int) bool { return fees[i] > fees[j] })
+	spend = append([]bwallet.Output(nil), free...)
+	for _, f := range fees {
+		best := -1
+		for i, o := range spend {
+			if o.Satoshis >= f && o.Satoshis/2 <= f && (best < 0 || o.Satoshis < spend[best].Satoshis) {
+				best = i
+			}
+		}
+		if best < 0 {
+			outs = append(outs, f)
+			continue
+		}
+		kept = append(kept, spend[best])
+		spend = append(spend[:best], spend[best+1:]...)
 	}
-	fee, err := wd.fees.For(reserveTxSize)
-	if err != nil {
-		return 0, n, err
+	return spend, kept, outs
+}
+
+func sum(v []uint64) uint64 {
+	var t uint64
+	for _, x := range v {
+		t += x
 	}
-	return uint64(n) * fee, n, nil
+	return t
 }
 
 // parent is a coin's transaction with its proof: from the pool's copy, or
@@ -253,13 +292,8 @@ func (wd *withdrawer) parent(ctx context.Context, o bwallet.Output) (*transactio
 }
 
 // withdrawalSize is a signed withdrawal's size, ahead of signing: n P2PKH
-// inputs and one or two P2PKH outputs, with two bytes allowed each
-// signature.
-func withdrawalSize(n int, change bool) int {
-	outs := 1
-	if change {
-		outs = 2
-	}
+// inputs and outs P2PKH outputs, with two bytes allowed each signature.
+func withdrawalSize(n, outs int) int {
 	return 10 + n*(148+2) + outs*34
 }
 
@@ -269,24 +303,24 @@ func covers(total, a, b uint64) bool {
 }
 
 // split is a withdrawal's amounts from total: what the wallet is paid and
-// what goes back to the fund address. With sats zero the wallet is paid
-// all but the fee and keep; otherwise sats, and the change at least keep.
-// A change under dust is left to the fee when nothing is to be kept.
-func split(total, sats, fee, keep, dust uint64) (pay, change uint64, err error) {
+// the rest back to the fund address, besides keep (the reserve outputs).
+// With sats zero the wallet is paid all but the fee and keep; otherwise
+// sats, and a rest under dust is left to the fee.
+func split(total, sats, fee, keep, dust uint64) (pay, rest uint64, err error) {
 	if sats == 0 {
 		if !covers(total, fee, keep) || total-fee-keep < dust {
-			return 0, 0, refused("the free coin, %d satoshis, does not pay the fee of %d satoshis, the %d kept for the spends the home owes, and a payment of at least %d", total, fee, keep, dust)
+			return 0, 0, refused("the free coin, %d satoshis, does not pay the fee of %d satoshis, the %d kept as fee coins for the spends the home owes, and a payment of at least %d", total, fee, keep, dust)
 		}
-		return total - fee - keep, keep, nil
+		return total - fee - keep, 0, nil
 	}
 	if !covers(total, sats, fee) || total-sats-fee < keep {
-		return 0, 0, refused("the free coin, %d satoshis, cannot pay %d satoshis, the fee of %d and the %d kept for the spends the home owes", total, sats, fee, keep)
+		return 0, 0, refused("the free coin, %d satoshis, cannot pay %d satoshis, the fee of %d and the %d kept as fee coins for the spends the home owes", total, sats, fee, keep)
 	}
-	change = total - sats - fee
-	if change < dust && keep == 0 {
-		change = 0
+	rest = total - sats - fee - keep
+	if rest < dust {
+		rest = 0
 	}
-	return sats, change, nil
+	return sats, rest, nil
 }
 
 // withdraw builds, records, sends and hands over one withdrawal.
@@ -297,10 +331,12 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 	if err != nil {
 		return err
 	}
-	keep, owed, err := wd.reserve()
+	fees, err := pub.ReserveFees()
 	if err != nil {
 		return err
 	}
+	spendable, kept, mk := planReserve(free, fees)
+	keep := sum(mk)
 	dust := wd.fees.Dust
 	if dust == 0 {
 		dust = wd.fees.Floor
@@ -308,12 +344,15 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 	if sats != 0 && sats < dust {
 		return usage("-sats %d is under the dust threshold of %d satoshis: a payment that small is not relayed", sats, dust)
 	}
-	withChange := sats != 0 || keep > 0
+	nOuts := 1 + len(mk)
+	if sats != 0 {
+		nOuts++
+	}
 	var coins []bwallet.Output
 	var total, fee uint64
-	for _, o := range free {
+	for _, o := range spendable {
 		coins, total = append(coins, o), total+o.Satoshis
-		if fee, err = wd.fees.For(withdrawalSize(len(coins), withChange)); err != nil {
+		if fee, err = wd.fees.For(withdrawalSize(len(coins), nOuts)); err != nil {
 			return err
 		}
 		if sats != 0 && covers(total, sats, fee) && total-sats-fee >= keep {
@@ -321,6 +360,9 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 		}
 	}
 	if len(coins) == 0 {
+		if len(kept) > 0 {
+			return refused("every free coin is kept as a fee coin for the %d spend(s) the home owes (%d satoshis in %d coin(s)): nothing to withdraw", len(fees), sumOf(kept), len(kept))
+		}
 		return refused("the pool holds no free coin to withdraw (hold outputs, funding trees, payment coins, coin a record names, and coin waiting for a block stay); pool %d output(s), %d sat", pool.Count(), pool.Balance())
 	}
 	pay, _, err := split(total, sats, fee, keep, dust)
@@ -329,8 +371,8 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 	}
 	if !yes {
 		g.out("would pay %d satoshis from %d free coin(s) to the wallet at %s (identity %s) as a BRC-29 payment, fee about %d satoshis", pay, len(coins), url, recipient, fee)
-		if keep > 0 {
-			g.out("%d satoshis stay in the pool for the %d spend(s) the home owes (live races and hold outputs to reclaim)", keep, owed)
+		if len(fees) > 0 {
+			g.out("kept for the %d spend(s) the home owes (fee coins of %v satoshis): %d coin(s) left untouched (%d satoshis), %d satoshis paid back to the fund address as %d new coin(s)", len(fees), fees, len(kept), sumOf(kept), keep, len(mk))
 		}
 		g.out("nothing was spent: run again with -yes")
 		if n := len(pool.UnprovenTxids()); n > 0 {
@@ -357,16 +399,16 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 	// the estimate the coins chosen cover, one more free coin is added and
 	// the payment built again, once.
 	var tx *transaction.Transaction
-	var change uint64
+	var rest uint64
 	for try := 0; ; try++ {
-		if tx, fee, err = wd.build(ctx, coins, dest, fund, withChange); err != nil {
+		if tx, fee, err = wd.build(ctx, coins, dest, fund, nOuts); err != nil {
 			return err
 		}
-		pay, change, err = split(total, sats, fee, keep, dust)
-		if err == nil || try > 0 || len(coins) == len(free) {
+		pay, rest, err = split(total, sats, fee, keep, dust)
+		if err == nil || try > 0 || len(coins) == len(spendable) {
 			break
 		}
-		next := free[len(coins)]
+		next := spendable[len(coins)]
 		coins, total = append(coins, next), total+next.Satoshis
 		g.say("the signed payment's fee, %d satoshis, is more than the coins chosen cover: adding coin %s and building it again", fee, next.Outpoint())
 	}
@@ -374,11 +416,14 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 		return err
 	}
 	tx.Outputs[0].Satoshis = pay
-	if withChange {
-		if change == 0 {
-			tx.Outputs = tx.Outputs[:1]
+	for i, v := range mk {
+		tx.Outputs[1+i].Satoshis = v
+	}
+	if sats != 0 {
+		if rest == 0 {
+			tx.Outputs = tx.Outputs[:nOuts-1]
 		} else {
-			tx.Outputs[1].Satoshis = change
+			tx.Outputs[nOuts-1].Satoshis = rest
 		}
 	}
 	if err := tx.Sign(); err != nil {
@@ -389,14 +434,13 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 		return err
 	}
 	n.Txid, n.Satoshis, n.BeefHex, n.Coins = tx.TxID().String(), tx.Outputs[0].Satoshis, hex.EncodeToString(beef), coins
-	if len(tx.Outputs) == 2 {
-		n.Change = &bwallet.Output{TxID: n.Txid, Vout: 1, Satoshis: tx.Outputs[1].Satoshis, LockingScript: fund.String(),
-			Raw: tx.Hex(), Unproven: true}
+	for v := 1; v < len(tx.Outputs); v++ {
+		n.Change = append(n.Change, bwallet.Output{TxID: n.Txid, Vout: uint32(v), Satoshis: tx.Outputs[v].Satoshis, LockingScript: fund.String(), //nolint:gosec // a few outputs
+			Raw: tx.Hex(), Unproven: true})
 	}
 	// Recorded before its coins leave the pool and before it is sent: a
-	// run stopped after this leaves a record the next withdraw -yes sends
-	// (or, if a coin went elsewhere meanwhile, gives back), and the next
-	// open of the home takes its coins out of the pool.
+	// run stopped after this leaves a record the next withdraw -yes sends,
+	// and the next open of the home takes its coins out of the pool.
 	if err := publish.WriteWithdrawal(g.home, n); err != nil {
 		return err
 	}
@@ -410,14 +454,22 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 	return wd.handOver(ctx, w, n)
 }
 
+func sumOf(o []bwallet.Output) uint64 {
+	var t uint64
+	for _, x := range o {
+		t += x.Satoshis
+	}
+	return t
+}
+
 // testKill, when a test sets it, is called at the named points of a
 // withdrawal, to stop the run there.
 var testKill func(at string)
 
-// build signs a withdrawal spending coins: an output to dest and, with
-// change, one back to the fund script, amounts set by the caller. It
+// build signs a withdrawal spending coins: an output to dest and nOuts-1
+// back to the fund script, amounts set by the caller. It
 // answers the fee the signed transaction's size needs.
-func (wd *withdrawer) build(ctx context.Context, coins []bwallet.Output, dest, fund *script.Script, withChange bool) (*transaction.Transaction, uint64, error) {
+func (wd *withdrawer) build(ctx context.Context, coins []bwallet.Output, dest, fund *script.Script, nOuts int) (*transaction.Transaction, uint64, error) {
 	signer := wd.h.pub.Signer()
 	tx := transaction.NewTransaction()
 	for _, o := range coins {
@@ -429,7 +481,7 @@ func (wd *withdrawer) build(ctx context.Context, coins []bwallet.Output, dest, f
 			SequenceNumber: transaction.MaxTxInSequenceNum, UnlockingScriptTemplate: signer.FundUnlocker()})
 	}
 	tx.AddOutput(&transaction.TransactionOutput{Satoshis: 1, LockingScript: dest})
-	if withChange {
+	for range nOuts - 1 {
 		tx.AddOutput(&transaction.TransactionOutput{Satoshis: 1, LockingScript: fund})
 	}
 	if err := tx.Sign(); err != nil {
@@ -444,16 +496,17 @@ func (wd *withdrawer) build(ctx context.Context, coins []bwallet.Output, dest, f
 
 // changeOf is what a withdrawal pays back to the home.
 func changeOf(n *publish.Withdrawal) uint64 {
-	if n.Change == nil {
-		return 0
+	var t uint64
+	for _, c := range n.Change {
+		t += c.Satoshis
 	}
-	return n.Change.Satoshis
+	return t
 }
 
 // send takes a recorded withdrawal's coins out of the pool and sends it.
-// The network refusing it for good (the chain view names another spender
-// of one of its coins) marks it refused and gives back every coin the
-// chain view shows unspent. Any other failure leaves it recorded and
+// Only another spend of one of its coins that has mined marks it refused
+// and gives back every coin the chain view shows unspent: while it could
+// still mine its coins stay held. Any other failure leaves it recorded and
 // unsent, its coins out of the pool, for the next withdraw -yes.
 func (wd *withdrawer) send(ctx context.Context, n *publish.Withdrawal) error {
 	pool := wd.h.pub.Pool()
@@ -467,16 +520,16 @@ func (wd *withdrawer) send(ctx context.Context, n *publish.Withdrawal) error {
 		return err
 	}
 	serr := wd.settler.Submit(ctx, tx)
-	if why := wd.refusal(ctx, tx, serr); why != "" {
+	if why := wd.refusal(ctx, tx); why != "" {
 		return wd.refuse(ctx, n, why)
 	}
 	if serr != nil && !wd.known(ctx, tx, serr) {
-		return incomplete("withdrawal %s is recorded and was not sent (%v): the next bstore withdraw -yes, or withdraw -redeliver %s, sends it", n.Txid, serr, n.Txid)
+		return incomplete("withdrawal %s is recorded and was not sent (%v); its coins stay held: run bstore withdraw -yes, or withdraw -redeliver %s, again to send it; if the chain view shows it never took it, withdraw -cancel %s gives its coins back", n.Txid, serr, n.Txid, n.Txid)
 	}
 	// The change is the pool's from here, spendable once it mines; it is
 	// added before the record says sent, and adding it twice adds it once.
-	if n.Change != nil {
-		if _, err := pool.Add(*n.Change); err != nil {
+	if len(n.Change) > 0 {
+		if _, err := pool.Add(n.Change...); err != nil {
 			return fmt.Errorf("withdrawal %s is sent and its change was not added to the pool: %w", n.Txid, err)
 		}
 	}
@@ -517,20 +570,27 @@ func withdrawalTx(n *publish.Withdrawal) (*transaction.Transaction, error) {
 }
 
 // refusal is why the network will never mine tx, or "" while it still
-// might: only the chain view naming another transaction as the spender of
-// one of its inputs.
-func (wd *withdrawer) refusal(ctx context.Context, tx *transaction.Transaction, err error) string {
-	if _, _, perr := wd.chain.Proof(ctx, tx.TxID().String()); perr == nil {
+// might: only a mined transaction other than tx spending one of its
+// inputs. A spender the chain view shows unmined could still lose to tx,
+// so it is no refusal.
+func (wd *withdrawer) refusal(ctx context.Context, tx *transaction.Transaction) string {
+	txid := tx.TxID().String()
+	if _, _, err := wd.chain.Proof(ctx, txid); err == nil {
 		return ""
 	}
-	spent := chainview.SpentElsewhereIn(ctx, wd.chain, tx)
-	if spent == "" {
-		return ""
+	for _, in := range tx.Inputs {
+		if in.SourceTXID == nil {
+			continue
+		}
+		by, err := wd.chain.Spender(ctx, in.SourceTXID.String(), in.SourceTxOutIndex)
+		if err != nil || by == "" || by == txid {
+			continue
+		}
+		if _, _, err := wd.chain.Proof(ctx, by); err == nil {
+			return fmt.Sprintf("coin %s.%d is spent by %s, which has mined", in.SourceTXID, in.SourceTxOutIndex, by)
+		}
 	}
-	if why, ok := chainview.RefusedAnswer(err); ok {
-		return spent + " (" + why + ")"
-	}
-	return spent
+	return ""
 }
 
 // refuse marks a withdrawal refused, gives back to the pool each of its
@@ -553,8 +613,8 @@ func (wd *withdrawer) refuse(ctx context.Context, n *publish.Withdrawal, why str
 			}
 		}
 	}
-	if n.Change != nil {
-		if _, err := pool.Remove(*n.Change); err != nil {
+	for _, c := range n.Change {
+		if _, err := pool.Remove(c); err != nil {
 			return err
 		}
 	}
@@ -628,4 +688,61 @@ func (wd *withdrawer) redeliver(ctx context.Context, w wallet.Interface, url, re
 		wd.g.say("withdrawal %s was taken by the wallet before: handing it over again", txid)
 	}
 	return wd.handOver(ctx, w, n)
+}
+
+// cancel gives up a withdrawal the network never took: the chain view must
+// answer that it does not know the payment and that every coin it spends
+// is unspent. Its coins go back to the pool and its change, if added, out.
+// One the wallet took is never cancelled: the wallet may broadcast it.
+func (wd *withdrawer) cancel(ctx context.Context, txid string) error {
+	n, err := publish.ReadWithdrawal(wd.g.home, txid)
+	if errors.Is(err, os.ErrNotExist) {
+		return usage("this home recorded no withdrawal %s", txid)
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case n.Refused != "":
+		return refused("withdrawal %s is already given up (%s)", txid, n.Refused)
+	case n.Delivered:
+		return refused("withdrawal %s was taken by the wallet, which may broadcast it: it is not cancelled", txid)
+	}
+	k := wd.h.view.Known
+	if k == nil {
+		return incomplete("the chain view cannot say whether the network holds withdrawal %s: nothing is cancelled", txid)
+	}
+	known, err := k.Known(ctx, txid)
+	if err != nil {
+		return incomplete("the chain view cannot say whether the network holds withdrawal %s (%v): nothing is cancelled", txid, err)
+	}
+	if known {
+		return refused("the network holds withdrawal %s: it may still mine, and it is not cancelled", txid)
+	}
+	for _, o := range n.Coins {
+		by, err := wd.chain.Spender(ctx, o.TxID, o.Vout)
+		if err != nil {
+			return incomplete("the chain view cannot say whether coin %s is spent (%v): nothing is cancelled", o.Outpoint(), err)
+		}
+		if by != "" {
+			return refused("coin %s is spent by %s: withdrawal %s is not cancelled while that spend can still mine or lose", o.Outpoint(), by, txid)
+		}
+	}
+	pool := wd.h.pub.Pool()
+	for _, c := range n.Change {
+		if _, err := pool.Remove(c); err != nil {
+			return err
+		}
+	}
+	for _, o := range n.Coins {
+		if err := pool.Return(o); err != nil {
+			return fmt.Errorf("withdrawal %s: give back coin %s: %w", txid, o.Outpoint(), err)
+		}
+	}
+	n.Refused = "cancelled " + time.Now().UTC().Format(time.RFC3339) + ": the network never took it"
+	if err := publish.WriteWithdrawal(wd.g.home, n); err != nil {
+		return err
+	}
+	wd.g.out("withdrawal %s cancelled: %d coin(s), %d satoshis, back in the pool", txid, len(n.Coins), sumOf(n.Coins))
+	return nil
 }

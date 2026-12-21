@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bsv-blockchain/go-sdk/script"
 	"github.com/bsv-blockchain/go-sdk/transaction/template/p2pkh"
@@ -19,7 +20,9 @@ import (
 
 	"github.com/lightwebinc/bcommon/bwallet"
 	"github.com/lightwebinc/bcommon/guard"
+	"github.com/lightwebinc/bcommon/mint"
 	"github.com/lightwebinc/bcommon/nodeapi"
+	"github.com/lightwebinc/bcommon/producer"
 	"github.com/lightwebinc/bcommon/testchain"
 
 	"github.com/lightwebinc/bstore/internal/publish"
@@ -155,7 +158,7 @@ func TestWithdraw(t *testing.T) {
 		t.Fatalf("pool %d after paying 3000 and a fee of 100 from %d", s, s0)
 	}
 	n, err := publish.ReadWithdrawal(home, m[1])
-	if err != nil || !n.Sent || !n.Delivered || n.Change == nil || n.Change.Satoshis != 3900 {
+	if err != nil || !n.Sent || !n.Delivered || len(n.Change) != 1 || n.Change[0].Satoshis != 3900 {
 		t.Fatalf("record %+v %v", n, err)
 	}
 
@@ -192,21 +195,7 @@ func TestWithdraw(t *testing.T) {
 // sends it.
 func TestWithdrawAStoppedRun(t *testing.T) {
 	chain, key, _, home := withdrawHome(t, "5000", "7000")
-	func() {
-		testKill = func(string) { panic("stopped") }
-		defer func() {
-			testKill = nil
-			if recover() == nil {
-				t.Fatal("the run was not stopped")
-			}
-		}()
-		runCLI(t, home, "withdraw", "-sats", "6000", "-yes")
-	}()
-	all, err := publish.Withdrawals(home)
-	if err != nil || len(all) != 1 || !all[0].Unsent() {
-		t.Fatalf("records %v %v", all, err)
-	}
-	n := all[0]
+	n := stopAfterRecord(t, home, "withdraw", "-sats", "6000", "-yes")
 	if chain.Tx(n.Txid) != nil {
 		t.Fatal("stopped before sending, and sent")
 	}
@@ -226,10 +215,10 @@ func TestWithdrawAStoppedRun(t *testing.T) {
 	}
 }
 
-// A hold output no put has taken is a spend the home owes: a withdrawal
-// keeps its fee in the pool.
-func TestWithdrawKeepsTheReserve(t *testing.T) {
-	_, _, _, home := withdrawHome(t, "5000")
+// addHolds writes n hold outputs no put has taken into the home's state:
+// each is a reclaim the home owes.
+func addHolds(t *testing.T, home string, n int) {
+	t.Helper()
 	path := filepath.Join(home, "publisher.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -239,45 +228,208 @@ func TestWithdrawKeepsTheReserve(t *testing.T) {
 	if err := json.Unmarshal(raw, &st); err != nil {
 		t.Fatal(err)
 	}
-	st["holds"] = []map[string]any{{"txid": strings.Repeat("ab", 32), "vout": 0, "sats": 1000, "rawHex": "00"}, {"txid": strings.Repeat("cd", 32), "vout": 0, "sats": 1000, "rawHex": "00"}}
+	var holds []map[string]any
+	for i := range n {
+		holds = append(holds, map[string]any{"txid": strings.Repeat(string(rune('a'+i))+"b", 32), "vout": 0, "sats": 1000, "rawHex": "00"})
+	}
+	st["holds"] = holds
 	raw, _ = json.Marshal(st)
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// takeFees runs the fee take the owed spends run (producer.Payer
+// TakeAtLeast, as settle, reclaim and sweep call it) on the home's pool,
+// one per fee: each must find a coin of its own.
+func takeFees(t *testing.T, chain *testchain.Chain, key *takingWallet, home string, fees ...uint64) {
+	t.Helper()
+	pool, err := bwallet.LoadPool(filepath.Join(publish.WalletDir(home), "wallet.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := key.Signer()
+	pay := &producer.Payer{Pool: pool, Keys: map[string]*bwallet.Signer{s.IdentityHex(): s}, Tip: chain.Height()}
+	for _, f := range fees {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		in, err := pay.TakeAtLeast(ctx, f)
+		cancel()
+		if err != nil {
+			t.Fatalf("fee take of %d: %v (pool %v)", f, err, pool.Outputs())
+		}
+		if v := in.Tx.Outputs[in.Vout].Satoshis; v < f {
+			t.Fatalf("fee take of %d took %d", f, v)
+		}
+	}
+}
+
+// Untaken hold outputs are reclaims the home owes: a withdrawal leaves a
+// coin of its own for each reclaim's fee take, the mined coins already big
+// enough untouched, and makes the rest as outputs.
+func TestWithdrawKeepsTheReserve(t *testing.T) {
+	reclaim := publish.ReclaimFeeMinOf(mint.DefaultFees)
+	if reclaim != 400 {
+		t.Fatalf("reclaim fee coin %d at the default policy", reclaim)
+	}
+	// Two small mined coins cover the two reclaims: they stay untouched.
+	chain, key, _, home := withdrawHome(t, "5000", "500", "450")
+	addHolds(t, home, 2)
 	out, errb, code := runCLI(t, home, "withdraw")
-	if code != exitOK || !strings.Contains(out, "would pay 4700 satoshis") || !strings.Contains(out, "200 satoshis stay in the pool for the 2 spend(s)") {
+	if code != exitOK || !strings.Contains(out, "would pay 4900 satoshis from 1 free coin(s)") || !strings.Contains(out, "2 coin(s) left untouched (950 satoshis), 0 satoshis paid back to the fund address as 0 new coin(s)") {
 		t.Fatalf("preview: exit %d\n%s%s", code, out, errb)
 	}
-	if _, errb, code := runCLI(t, home, "withdraw", "-sats", "4800", "-yes"); code != exitRefused || !strings.Contains(errb, "kept for the spends") {
+	if out, errb, code := runCLI(t, home, "withdraw", "-yes"); code != exitOK || !strings.Contains(out, "4900 satoshis paid") {
+		t.Fatalf("withdraw: exit %d\n%s%s", code, out, errb)
+	}
+	if s := poolSats(t, home); s != 950 {
+		t.Fatalf("pool %d, want the 500 and 450 coins", s)
+	}
+	takeFees(t, chain, key, home, reclaim, reclaim)
+
+	// No coin covers them: the withdrawal makes a 400 coin for each.
+	chain, key, _, home = withdrawHome(t, "5000")
+	addHolds(t, home, 2)
+	if _, errb, code := runCLI(t, home, "withdraw", "-sats", "4200", "-yes"); code != exitRefused || !strings.Contains(errb, "kept as fee coins") {
 		t.Fatalf("-sats into the reserve: exit %d %s", code, errb)
 	}
 	out, errb, code = runCLI(t, home, "withdraw", "-yes")
-	if code != exitOK || !strings.Contains(out, "4700 satoshis paid") {
+	if code != exitOK || !strings.Contains(out, "4100 satoshis paid") {
 		t.Fatalf("withdraw: exit %d\n%s%s", code, out, errb)
 	}
-	if s := poolSats(t, home); s != 200 {
-		t.Fatalf("pool %d, want the 200 kept", s)
+	// The next run proves them (and finds nothing else to pay).
+	if _, errb, code := runCLI(t, home, "withdraw"); code != exitRefused || !strings.Contains(errb, "every free coin is kept") {
+		t.Fatalf("after: exit %d %s", code, errb)
+	}
+	if s := poolSats(t, home); s != 800 {
+		t.Fatalf("pool %d, want two coins of 400", s)
+	}
+	takeFees(t, chain, key, home, reclaim, reclaim)
+}
+
+// stopAfterRecord runs a withdrawal that stops once recorded, before it is
+// sent, and returns its record.
+func stopAfterRecord(t *testing.T, home string, args ...string) *publish.Withdrawal {
+	t.Helper()
+	func() {
+		testKill = func(string) { panic("stopped") }
+		defer func() {
+			testKill = nil
+			if recover() == nil {
+				t.Fatal("the run was not stopped")
+			}
+		}()
+		runCLI(t, home, args...)
+	}()
+	all, err := publish.Withdrawals(home)
+	if err != nil || len(all) == 0 || !all[len(all)-1].Unsent() {
+		t.Fatalf("records %v %v", all, err)
+	}
+	return all[len(all)-1]
+}
+
+// A withdrawal whose coin another transaction spends is given up only once
+// that transaction has mined: while it has not, the withdrawal stays
+// recorded and its coins held.
+func TestWithdrawConflict(t *testing.T) {
+	chain, _, _, home := withdrawHome(t, "5000", "7000")
+	n := stopAfterRecord(t, home, "withdraw", "-sats", "6000", "-yes")
+	c := n.Coins[0]
+	chain.SpendElsewhere(c.TxID, c.Vout, strings.Repeat("ef", 32))
+	_, errb, code := runCLI(t, home, "withdraw", "-redeliver", n.Txid)
+	if code != exitIncomplete || !strings.Contains(errb, "coins stay held") {
+		t.Fatalf("an unmined conflict: exit %d %s", code, errb)
+	}
+	if got, _ := publish.ReadWithdrawal(home, n.Txid); !got.Unsent() {
+		t.Fatalf("given up while it could still mine: %+v", got)
+	}
+	if s := poolSats(t, home); s != 5000 {
+		t.Fatalf("pool %d: the held coin came back", s)
+	}
+	if _, errb, code := runCLI(t, home, "withdraw", "-cancel", n.Txid); code != exitRefused || !strings.Contains(errb, "is spent by") {
+		t.Fatalf("cancel with a spent coin: exit %d %s", code, errb)
+	}
+	// The conflict mines (a mined transaction is named the spender).
+	pool, err := bwallet.LoadPool(filepath.Join(publish.WalletDir(home), "wallet.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mined := pool.Outputs()[0].TxID
+	if !chain.Mined(mined) {
+		t.Fatal("no mined transaction to name")
+	}
+	chain.SpendElsewhere(c.TxID, c.Vout, mined)
+	if _, errb, code := runCLI(t, home, "withdraw", "-redeliver", n.Txid); code != exitRefused || !strings.Contains(errb, "which has mined") {
+		t.Fatalf("a mined conflict: exit %d %s", code, errb)
+	}
+	if got, _ := publish.ReadWithdrawal(home, n.Txid); got.Refused == "" || got.Sent {
+		t.Fatalf("record after the refusal: %+v", got)
+	}
+	if s := poolSats(t, home); s != 5000 {
+		t.Fatalf("pool %d: a coin spent elsewhere came back", s)
+	}
+}
+
+// withdraw -cancel gives up a withdrawal the network never took, its coins
+// back in the pool; never one the network holds or the wallet took.
+func TestWithdrawCancel(t *testing.T) {
+	_, key, _, home := withdrawHome(t, "5000", "7000")
+	if _, errb, code := runCLI(t, home, "withdraw", "-cancel", strings.Repeat("ab", 32), "-yes"); code != exitUsage || !strings.Contains(errb, "no other flag") {
+		t.Fatalf("-cancel -yes: exit %d %s", code, errb)
+	}
+	n := stopAfterRecord(t, home, "withdraw", "-sats", "6000", "-yes")
+	if s := poolSats(t, home); s != 12000 {
+		// The run stopped before the coins left the pool.
+		t.Logf("pool %d after the stop", s)
+	}
+	out, errb, code := runCLI(t, home, "withdraw", "-cancel", n.Txid)
+	if code != exitOK || !strings.Contains(out, "cancelled: 1 coin(s), 7000 satoshis, back in the pool") {
+		t.Fatalf("cancel: exit %d\n%s%s", code, out, errb)
+	}
+	if s := poolSats(t, home); s != 12000 {
+		t.Fatalf("pool %d after the cancel", s)
+	}
+	if _, errb, code := runCLI(t, home, "withdraw", "-redeliver", n.Txid); code != exitRefused || !strings.Contains(errb, "never mines") {
+		t.Fatalf("redeliver a cancelled one: exit %d %s", code, errb)
+	}
+	// One sent and taken by the wallet is never cancelled.
+	out, _, _ = runCLI(t, home, "withdraw", "-sats", "1000", "-yes")
+	m := withdrawTxid.FindStringSubmatch(out)
+	if m == nil || len(key.taken()) != 1 {
+		t.Fatalf("withdraw:\n%s", out)
+	}
+	if _, errb, code := runCLI(t, home, "withdraw", "-cancel", m[1]); code != exitRefused || !strings.Contains(errb, "taken by the wallet") {
+		t.Fatalf("cancel a delivered one: exit %d %s", code, errb)
 	}
 }
 
 func TestSplit(t *testing.T) {
 	for _, c := range []struct {
 		total, sats, fee, keep, dust uint64
-		pay, change                  uint64
+		pay, rest                    uint64
 		ok                           bool
 	}{
 		{1000, 0, 100, 0, 1, 900, 0, true},
-		{1000, 0, 100, 200, 1, 700, 200, true},
+		{1000, 0, 100, 200, 1, 700, 0, true},
 		{1000, 0, 100, 900, 1, 0, 0, false},
 		{1000, 500, 100, 0, 1, 500, 400, true},
-		{1000, 500, 100, 400, 1, 500, 400, true},
+		{1000, 500, 100, 400, 1, 500, 0, true},
 		{1000, 500, 100, 401, 1, 0, 0, false},
 		{1000, 850, 100, 0, 100, 850, 0, true},
 		{1000, ^uint64(0), 100, 0, 1, 0, 0, false},
 	} {
-		pay, change, err := split(c.total, c.sats, c.fee, c.keep, c.dust)
-		if (err == nil) != c.ok || err == nil && (pay != c.pay || change != c.change) {
-			t.Errorf("split%v: %d %d %v", c, pay, change, err)
+		pay, rest, err := split(c.total, c.sats, c.fee, c.keep, c.dust)
+		if (err == nil) != c.ok || err == nil && (pay != c.pay || rest != c.rest) {
+			t.Errorf("split%v: %d %d %v", c, pay, rest, err)
 		}
+	}
+}
+
+func TestPlanReserve(t *testing.T) {
+	coin := func(s uint64) bwallet.Output {
+		return bwallet.Output{TxID: strings.Repeat("ab", 32), Vout: uint32(s), Satoshis: s}
+	} //nolint:gosec // test values
+	spend, kept, outs := planReserve([]bwallet.Output{coin(5000), coin(900), coin(450), coin(300)}, []uint64{400, 400, 800})
+	if len(kept) != 2 || kept[0].Satoshis != 900 || kept[1].Satoshis != 450 || len(outs) != 1 || outs[0] != 400 || len(spend) != 2 || spend[0].Satoshis != 5000 {
+		t.Fatalf("spend %v kept %v outs %v", spend, kept, outs)
 	}
 }

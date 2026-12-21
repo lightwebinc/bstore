@@ -345,8 +345,7 @@ func (p *Publisher) buildSettlement(ctx context.Context, r *Race, hold *HoldReco
 	pay := p.newPayer(ctx)
 	// The coin is chosen for an estimate of the size; the fee itself is
 	// measured on the signed transaction.
-	size := uint64(10 + 2*150 + (len(s.Payees)+1)*34)
-	fee, err := pay.TakeAtLeast(ctx, max(p.floor()*4, p.feeAt(size)+p.dust()))
+	fee, err := pay.TakeAtLeast(ctx, p.SettleFeeMin(len(s.Payees)))
 	if err != nil {
 		return nil, feeError(err)
 	}
@@ -719,7 +718,7 @@ func (p *Publisher) reclaimHold(ctx context.Context, hold *HoldRecord) (*Reclaim
 	var coin bwallet.Output
 	tx, err := race.ReclaimTx(bounty, nil, change, p.fees())
 	if errors.Is(err, mint.ErrInsufficient) {
-		fee, ferr := pay.TakeAtLeast(ctx, p.floor()*4)
+		fee, ferr := pay.TakeAtLeast(ctx, p.ReclaimFeeMin())
 		if ferr != nil {
 			return nil, feeError(ferr)
 		}

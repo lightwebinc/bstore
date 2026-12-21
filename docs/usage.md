@@ -166,15 +166,26 @@ bstore withdraw -sats 5000 -yes # 5000, the change back to the pool
 
 Free coin is mined pool coin locked to the fund key that no record names.
 Hold outputs, funding trees, payment coins and change not mined yet stay.
-So does a fee for each spend the home still owes: each live race (it
-settles or reclaims its hold output) and each hold output no put has
-taken (it is reclaimed). The withdrawal is recorded in
-`withdrawals/TXID.json` before its coins leave the pool and before it is
-sent, then handed to the wallet (internalizeAction). A hand-over that
-fails loses nothing (exit 3): `withdraw -redeliver TXID` hands it over
-again. A withdrawal a stopped run recorded is kept out of every other
-spend and sent by the next `withdraw -yes`; one the network refuses gives
-its coins back to the pool.
+So does a fee coin for each spend the home still owes, each a coin of its
+own at least what that spend takes from the pool (400 satoshis at the
+default policy): a settlement for each open race, a reclaim for each
+closed or lapsed race and each hold output no put has taken, and one sweep
+of the largest funding tree while any is held. A mined coin that covers
+one (at most twice its size) is left untouched; otherwise the withdrawal
+pays a new coin of that size back to the fund address. The preview prints
+both.
+
+The withdrawal is recorded in `withdrawals/TXID.json` before its coins
+leave the pool and before it is sent, then handed to the wallet
+(internalizeAction). A hand-over that fails loses nothing (exit 3):
+`withdraw -redeliver TXID` hands it over again. A withdrawal a stopped run
+recorded, or one the leg did not take, keeps its coins out of every other
+spend (each open of the home takes them out again, so a `fund -txid` or
+`fund -from` that re-adds one meanwhile is safe) and is sent by the next
+`withdraw -yes`. It is given up, its unspent coins back in the pool, only
+once another spend of one of its coins has mined, or by `withdraw -cancel
+TXID`, which needs the chain view to show the payment unknown and every
+coin unspent, and is refused once the wallet took it.
 
 A put signs through the wallet about ten times (the entry, its pieces, the
 hold, the funding trees). Measured with a wallet on the wire on one host, a

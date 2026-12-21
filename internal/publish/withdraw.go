@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lightwebinc/bcommon/bwallet"
+	"github.com/lightwebinc/bcommon/mint"
 )
 
 // Withdrawals (bstore withdraw) pay the identity's free coin back to a
@@ -32,16 +33,18 @@ type Withdrawal struct {
 	Satoshis  uint64 `json:"satoshis"`
 	// BeefHex is the payment as Atomic BEEF; its output 0 pays the wallet.
 	BeefHex string `json:"beef"`
-	// Coins are the pool coins it spends, and Change its output back to
-	// the fund address, if any.
+	// Coins are the pool coins it spends, and Change its outputs back to
+	// the fund address: a coin for each owed spend's fee it keeps, and
+	// what is left of a -sats payment.
 	Coins  []bwallet.Output `json:"coins"`
-	Change *bwallet.Output  `json:"change,omitempty"`
+	Change []bwallet.Output `json:"change,omitempty"`
 	// Sent is set once the settlement leg took the payment; Delivered once
 	// the wallet took it.
 	Sent      bool `json:"sent,omitempty"`
 	Delivered bool `json:"delivered,omitempty"`
-	// Refused is why the network refused the payment: it never mines, its
-	// coins are back in the pool, and it is not handed over.
+	// Refused is why the payment never mines (another spend of one of its
+	// coins mined, or it was cancelled): its unspent coins are back in the
+	// pool, and it is not handed over.
 	Refused string    `json:"refused,omitempty"`
 	At      time.Time `json:"at"`
 }
@@ -143,7 +146,7 @@ func Withdrawals(dir string) ([]*Withdrawal, error) {
 func (p *Publisher) HoldWithdrawn() error {
 	all, err := Withdrawals(p.cfg.Dir)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w (a withdrawal record under %s does not read: repair it from its notice in the operator's log, or move it out of withdrawals/ once the chain view shows its txid unmined and its coins unspent)", err, filepath.Join(p.cfg.Dir, "withdrawals"))
 	}
 	for _, n := range all {
 		if !n.Unsent() {
@@ -210,29 +213,74 @@ func (p *Publisher) SpokenFor() (map[string]bool, error) {
 	return out, nil
 }
 
-// Obligations is how many spends the identity still owes from its pool's
-// fees: each live race that has not yet signed its settlement or reclaim
-// (open, closed or lapsed: it settles or reclaims its hold output), and
-// each hold output no put has taken (it is reclaimed). Each pays its fee
-// from another coin of the pool, so a withdrawal keeps a fee for each.
-func (p *Publisher) Obligations() (int, error) {
+// The fee coin each owed spend takes from the pool (TakeAtLeast): one
+// formula for the spend itself and for what a withdrawal keeps for it.
+
+// SettleFeeMin is the least fee coin a settlement to payees takes. The
+// coin is chosen for an estimate of the size; the fee itself is measured
+// on the signed transaction.
+func (p *Publisher) SettleFeeMin(payees int) uint64 { return SettleFeeMinOf(p.fees(), payees) }
+
+// SettleFeeMinOf is SettleFeeMin under the fee policy f.
+func SettleFeeMinOf(f mint.Fees, payees int) uint64 {
+	size := uint64(10 + 2*150 + (payees+1)*34) //nolint:gosec // payees is at most 16
+	return max(f.Floor*4, feeAt(f, size)+dustOf(f))
+}
+
+// ReclaimFeeMin is the least fee coin a reclaim takes when the hold output
+// does not pay its own fee.
+func (p *Publisher) ReclaimFeeMin() uint64 { return ReclaimFeeMinOf(p.fees()) }
+
+// ReclaimFeeMinOf is ReclaimFeeMin under the fee policy f.
+func ReclaimFeeMinOf(f mint.Fees) uint64 { return f.Floor * 4 }
+
+// SweepFeeMin is the least fee coin a sweep of vouts tree outputs takes.
+func (p *Publisher) SweepFeeMin(vouts int) uint64 { return SweepFeeMinOf(p.fees(), vouts) }
+
+// SweepFeeMinOf is SweepFeeMin under the fee policy f.
+func SweepFeeMinOf(f mint.Fees, vouts int) uint64 {
+	return max(f.Floor*4, feeAt(f, uint64(vouts)*160+200)+dustOf(f)) //nolint:gosec // vouts is a tree's count
+}
+
+// maxPayees is the most payees a settlement pays (spec section 4.3: k is
+// at most 16).
+const maxPayees = 16
+
+// ReserveFees are the fee coins the identity's owed spends will take from
+// the pool, one per spend, each the least that spend's TakeAtLeast asks
+// for: a settlement for each live race still open (to 16 payees, the
+// most), a reclaim for each lapsed or closed race and each hold output no
+// put has taken, and one sweep of the largest mined funding tree while any
+// is held (the kill switch). A withdrawal leaves each as a coin of its own.
+func (p *Publisher) ReserveFees() ([]uint64, error) {
 	races, err := p.Races()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	n := 0
+	var out []uint64
 	for _, r := range races {
 		switch r.State {
-		case RaceOpen, RaceClosed, RaceLapsed:
-			n++
+		case RaceOpen:
+			out = append(out, max(p.SettleFeeMin(maxPayees), p.ReclaimFeeMin()))
+		case RaceClosed, RaceLapsed:
+			out = append(out, p.ReclaimFeeMin())
 		}
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	for _, h := range p.st.Holds {
 		if !h.Used && h.Reclaim == nil {
-			n++
+			out = append(out, p.ReclaimFeeMin())
 		}
 	}
-	return n, nil
+	p.mu.Unlock()
+	most := 0
+	for _, kt := range p.KillPlan() {
+		if !kt.Unmined {
+			most = max(most, len(kt.Vouts))
+		}
+	}
+	if most > 0 {
+		out = append(out, p.SweepFeeMin(most))
+	}
+	return out, nil
 }

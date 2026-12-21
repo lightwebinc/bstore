@@ -12,11 +12,14 @@ until 1.0, a minor release may change the configuration.
   hands the payment to it (internalizeAction), as bbox and blogs do. Coin
   a wallet paid in with `fund -from-wallet` can now go back. Only mined
   pool coin locked to the fund key that no record names is paid; a fee
-  for each live race and each untaken hold output stays in the pool.
-  Each withdrawal is recorded in `withdrawals/TXID.json` before its coins
-  leave the pool; every open of the home keeps a recorded, unsent
-  withdrawal's coins out of the pool, and the next `withdraw -yes` sends
-  it. `withdraw -redeliver TXID` hands one over again.
+  coin of its own stays for each spend the home owes (settlement,
+  reclaim, sweep), each at least what that spend takes. Each withdrawal
+  is recorded in `withdrawals/TXID.json` before its coins leave the pool;
+  every open of the home keeps a recorded, unsent withdrawal's coins out
+  of the pool, and the next `withdraw -yes` sends it. It is given up only
+  once a conflicting spend has mined, or by `withdraw -cancel TXID` when
+  the chain view shows it never taken. `withdraw -redeliver TXID` hands
+  one over again.
 
 ## 0.49.1 - 2026-12-20
 
