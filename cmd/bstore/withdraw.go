@@ -529,7 +529,10 @@ func (wd *withdrawer) send(ctx context.Context, n *publish.Withdrawal) error {
 		if err != nil {
 			return fmt.Errorf("header source: %w", err)
 		}
-		n.SubmittedAt, n.SubmittedHeight = time.Now().UTC(), max(tip, 1)
+		if tip == 0 {
+			return errors.New("header source: it answers a tip of 0: nothing is sent")
+		}
+		n.SubmittedAt, n.SubmittedHeight = time.Now().UTC(), tip
 		if err := publish.WriteWithdrawal(wd.g.home, n); err != nil {
 			return err
 		}
@@ -717,8 +720,25 @@ func (wd *withdrawer) redeliver(ctx context.Context, w wallet.Interface, url, re
 		// Given up, and mined after all (a cancel or a refusal the chain
 		// overturned): its coins are spent by it, its change is the home's,
 		// and the wallet is owed it.
-		if _, _, err := wd.chain.Proof(ctx, txid); err != nil {
+		_, height, err := wd.chain.Proof(ctx, txid)
+		if err != nil {
 			return refused("withdrawal %s was given up (%s) and the chain view does not show it mined: it is not handed over", txid, n.Refused)
+		}
+		tip, err := wd.h.view.Tip.CurrentHeight(ctx)
+		if err != nil {
+			return incomplete("header source: %v: nothing is handed over", err)
+		}
+		if height == 0 || tip+1 < height+conflictDepth {
+			return incomplete("withdrawal %s was given up and has mined at height %d, under %d blocks deep: redeliver it once it is", txid, height, conflictDepth)
+		}
+		for _, o := range n.Coins {
+			by, err := wd.chain.Spender(ctx, o.TxID, o.Vout)
+			if err != nil {
+				return incomplete("the chain view cannot say what spends coin %s (%v): nothing is handed over", o.Outpoint(), err)
+			}
+			if by != "" && by != txid {
+				return refused("coin %s was re-spent by %s, which will never mine; sort out before redelivering withdrawal %s", o.Outpoint(), by, txid)
+			}
 		}
 		if err := wd.reinstate(n); err != nil {
 			return err

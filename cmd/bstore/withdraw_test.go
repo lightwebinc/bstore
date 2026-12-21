@@ -364,7 +364,7 @@ func TestWithdrawConflict(t *testing.T) {
 	if got, _ := publish.ReadWithdrawal(home, n.Txid); !got.Unsent() || got.SubmittedHeight == 0 {
 		t.Fatalf("given up on a shallow conflict, or not marked submitted: %+v", got)
 	}
-	if _, err := chain.Generate(6, "mfWxJ45yp2SFn7UciZyNpvDKrzbhyfKrY8"); err != nil {
+	if _, err := chain.Generate(6, burnAddr); err != nil {
 		t.Fatal(err)
 	}
 	if _, errb, code := runCLI(t, home, "withdraw", "-redeliver", n.Txid); code != exitRefused || !strings.Contains(errb, "blocks deep") {
@@ -451,5 +451,105 @@ func TestPlanReserve(t *testing.T) {
 	spend, kept, outs := planReserve([]bwallet.Output{coin(5000), coin(900), coin(450), coin(300)}, []uint64{400, 400, 800})
 	if len(kept) != 2 || kept[0].Satoshis != 900 || kept[1].Satoshis != 450 || len(outs) != 1 || outs[0] != 400 || len(spend) != 2 || spend[0].Satoshis != 5000 {
 		t.Fatalf("spend %v kept %v outs %v", spend, kept, outs)
+	}
+}
+
+// cancelledAfterWait records a withdrawal and marks it handed to the leg
+// at the tip (as a leg that timed out leaves it), shows -cancel refused
+// before 6 blocks and taking it at 6, and returns the record.
+func cancelledAfterWait(t *testing.T, chain *testchain.Chain, home string) *publish.Withdrawal {
+	t.Helper()
+	n := stopAfterRecord(t, home, "withdraw", "-sats", "6000", "-yes")
+	n.SubmittedAt, n.SubmittedHeight = time.Now().UTC(), chain.Height()
+	if err := publish.WriteWithdrawal(home, n); err != nil {
+		t.Fatal(err)
+	}
+	if _, errb, code := runCLI(t, home, "withdraw", "-cancel", n.Txid); code != exitIncomplete || !strings.Contains(errb, "can be cancelled from height") {
+		t.Fatalf("cancel before the wait: exit %d %s", code, errb)
+	}
+	if _, err := chain.Generate(5, burnAddr); err != nil {
+		t.Fatal(err)
+	}
+	if _, errb, code := runCLI(t, home, "withdraw", "-cancel", n.Txid); code != exitIncomplete {
+		t.Fatalf("cancel one block early: exit %d %s", code, errb)
+	}
+	if _, err := chain.Generate(1, burnAddr); err != nil {
+		t.Fatal(err)
+	}
+	if out, errb, code := runCLI(t, home, "withdraw", "-cancel", n.Txid); code != exitOK || !strings.Contains(out, "cancelled") {
+		t.Fatalf("cancel at the wait: exit %d\n%s%s", code, out, errb)
+	}
+	if s := poolSats(t, home); s != 12000 {
+		t.Fatalf("pool %d after the cancel", s)
+	}
+	return n
+}
+
+const burnAddr = "mfWxJ45yp2SFn7UciZyNpvDKrzbhyfKrY8"
+
+// mineDeep has the chain mine a given-up withdrawal after all (another
+// holder of it broadcast it), 6 blocks deep.
+func mineDeep(t *testing.T, chain *testchain.Chain, n *publish.Withdrawal) {
+	t.Helper()
+	tx, err := withdrawalTx(n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := chain.Send(tx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chain.Generate(6, burnAddr); err != nil {
+		t.Fatal(err)
+	}
+	if !chain.Mined(n.Txid) {
+		t.Fatal("not mined")
+	}
+}
+
+// A withdrawal handed to the leg is cancelled only 6 blocks after; one
+// given up that then mines 6 deep is reinstated by -redeliver: its coin out
+// of the pool, its change in, and the wallet handed it.
+func TestWithdrawReinstate(t *testing.T) {
+	chain, key, _, home := withdrawHome(t, "5000", "7000")
+	n := cancelledAfterWait(t, chain, home)
+	tx, _ := withdrawalTx(n)
+	if err := chain.Send(tx); err != nil {
+		t.Fatal(err)
+	}
+	if _, errb, code := runCLI(t, home, "withdraw", "-redeliver", n.Txid); code != exitIncomplete || !strings.Contains(errb, "under 6 blocks deep") {
+		t.Fatalf("redeliver a shallow one: exit %d %s", code, errb)
+	}
+	if _, err := chain.Generate(6, burnAddr); err != nil {
+		t.Fatal(err)
+	}
+	out, errb, code := runCLI(t, home, "withdraw", "-redeliver", n.Txid)
+	if code != exitOK || !strings.Contains(errb, "has mined after all") || !strings.Contains(out, "the wallet took withdrawal "+n.Txid) {
+		t.Fatalf("reinstate: exit %d\n%s%s", code, out, errb)
+	}
+	if got := key.taken(); len(got) != 1 || got[0] != 6000 {
+		t.Fatalf("the wallet took %v", got)
+	}
+	if s, want := poolSats(t, home), uint64(5000)+changeOf(n); s != want {
+		t.Fatalf("pool %d, want %d (the 5000 coin and the change)", s, want)
+	}
+	if got, _ := publish.ReadWithdrawal(home, n.Txid); got.Refused != "" || !got.Sent || !got.Delivered {
+		t.Fatalf("record %+v", got)
+	}
+}
+
+// A given-up withdrawal that mined while the home re-spent one of its
+// coins is not reinstated: the re-spend is named for the operator.
+func TestWithdrawReinstateRespent(t *testing.T) {
+	chain, _, _, home := withdrawHome(t, "5000", "7000")
+	n := cancelledAfterWait(t, chain, home)
+	mineDeep(t, chain, n)
+	c := n.Coins[0]
+	other := strings.Repeat("ef", 32)
+	chain.SpendElsewhere(c.TxID, c.Vout, other)
+	if _, errb, code := runCLI(t, home, "withdraw", "-redeliver", n.Txid); code != exitRefused || !strings.Contains(errb, "was re-spent by "+other) {
+		t.Fatalf("a re-spent coin: exit %d %s", code, errb)
+	}
+	if got, _ := publish.ReadWithdrawal(home, n.Txid); got.Refused == "" {
+		t.Fatalf("reinstated: %+v", got)
 	}
 }

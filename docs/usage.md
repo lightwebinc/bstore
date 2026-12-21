@@ -188,8 +188,16 @@ once another spend of one of its coins has mined 6 blocks deep, or by
 unknown and every coin unspent; it is refused once a leg took the payment
 or the wallet did, and waits 6 blocks after the payment was first handed
 to the leg (the record marks that before the hand-off). A given-up
-withdrawal the chain later shows mined is handed to the wallet by
-`withdraw -redeliver TXID`, its coins taken out of the pool again.
+withdrawal the chain later shows mined 6 blocks deep is handed to the
+wallet by `withdraw -redeliver TXID`, its coins taken out of the pool
+again; if the home re-spent one of them meanwhile, redeliver refuses and
+names that transaction, which will never mine, to be sorted out by hand.
+
+"Unknown" means this chain view does not hold the payment, not that no
+node does: cancel only a payment whose fee met the network's rate, so that
+a node that took it would have mined it within the wait. A sent withdrawal
+that never mines keeps its coins out of the pool until a competing spend
+of one of them is 6 blocks deep.
 
 A put signs through the wallet about ten times (the entry, its pieces, the
 hold, the funding trees). Measured with a wallet on the wire on one host, a
