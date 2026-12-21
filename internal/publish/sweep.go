@@ -199,7 +199,7 @@ func (p *Publisher) sweepTree(ctx context.Context, kt KillTree) (*SweepRecord, e
 		return nil, nil
 	}
 	pay := p.newPayer(ctx)
-	fee, err := pay.TakeAtLeast(ctx, max(p.floor()*4, p.feeAt(uint64(len(vouts))*160+200)+p.dust()))
+	fee, err := pay.TakeAtLeast(ctx, p.SweepFeeMin(len(vouts)))
 	if err != nil {
 		return nil, feeError(err)
 	}

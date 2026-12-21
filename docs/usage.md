@@ -153,6 +153,52 @@ fund address another amount than asked is imported as paid, with a warning.
 `fund` takes one way at a time: `-from-wallet` with `-txid`, `-beef`,
 `-blocks` or `-from` is a usage error.
 
+`withdraw` pays the home's free coin back to a BRC-100 wallet, BRC-29 to
+the wallet's identity key: the home's own wallet, or `-wallet URL` (on a
+home whose key a wallet holds, another wallet only with `-wallet-any`). It
+takes no address and no key.
+
+```bash
+bstore withdraw                 # what it would pay; spends nothing
+bstore withdraw -yes            # every free coin, less the fee
+bstore withdraw -sats 5000 -yes # 5000, the change back to the pool
+```
+
+Free coin is mined pool coin locked to the fund key that no record names.
+Hold outputs, funding trees, payment coins and change not mined yet stay.
+So does a fee coin for each spend the home still owes, each a coin of its
+own at least what that spend takes from the pool (400 satoshis at the
+default policy): a settlement for each open race, a reclaim for each
+closed or lapsed race and each hold output no put has taken, and one sweep
+of the largest funding tree while any is held. A mined coin that covers
+one (at most twice its size) is left untouched; otherwise the withdrawal
+pays a new coin of that size back to the fund address. The preview prints
+both.
+
+The withdrawal is recorded in `withdrawals/TXID.json` before its coins
+leave the pool and before it is sent, then handed to the wallet
+(internalizeAction). A hand-over that fails loses nothing (exit 3):
+`withdraw -redeliver TXID` hands it over again. A withdrawal a stopped run
+recorded, or one the leg did not take, keeps its coins out of every other
+spend (each open of the home takes them out again, so a `fund -txid` or
+`fund -from` that re-adds one meanwhile is safe) and is sent by the next
+`withdraw -yes`. It is given up, its unspent coins back in the pool, only
+once another spend of one of its coins has mined 6 blocks deep, or by
+`withdraw -cancel TXID`. A cancel needs the chain view to show the payment
+unknown and every coin unspent; it is refused once a leg took the payment
+or the wallet did, and waits 6 blocks after the payment was first handed
+to the leg (the record marks that before the hand-off). A given-up
+withdrawal the chain later shows mined 6 blocks deep is handed to the
+wallet by `withdraw -redeliver TXID`, its coins taken out of the pool
+again; if the home re-spent one of them meanwhile, redeliver refuses and
+names that transaction, which will never mine, to be sorted out by hand.
+
+"Unknown" means this chain view does not hold the payment, not that no
+node does: cancel only a payment whose fee met the network's rate, so that
+a node that took it would have mined it within the wait. A sent withdrawal
+that never mines keeps its coins out of the pool until a competing spend
+of one of them is 6 blocks deep.
+
 A put signs through the wallet about ten times (the entry, its pieces, the
 hold, the funding trees). Measured with a wallet on the wire on one host, a
 home put 1,164 small objects a second against 1,496 with the key in the

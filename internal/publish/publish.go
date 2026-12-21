@@ -399,6 +399,10 @@ func Open(ctx context.Context, cfg Config) (*Publisher, error) {
 	}
 	p.frontAuth = newAuthPool(p, fh)
 	p.mergePayPools()
+	// A withdrawal a stopped run recorded keeps its coins (withdraw.go).
+	if err := p.HoldWithdrawn(); err != nil {
+		return nil, fmt.Errorf("publish: %w", err)
+	}
 	if err := p.loadRetires(); err != nil {
 		return nil, fmt.Errorf("publish: the deletes not yet applied to the races: %w", err)
 	}
