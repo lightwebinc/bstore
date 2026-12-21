@@ -11,7 +11,7 @@ require (
 	github.com/bsv-blockchain/go-sdk v1.7.11
 	github.com/lightwebinc/bcommon v0.60.0
 	github.com/lightwebinc/bcommon/devkit v0.3.0
-	github.com/lightwebinc/borg v0.15.0
+	github.com/lightwebinc/borg v0.16.0
 	github.com/minio/crc64nvme v1.1.1
 )
 
