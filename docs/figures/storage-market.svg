@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="t d" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif">
+  <title id="t">bstore: object storage as a market</title>
+  <desc id="d">A writer puts an object once, with a bounty, through the bstore command or its S3 gateway. The bytes travel once over the multicast plane to every storage provider of the bucket, and each provider that holds them advertises on chain. Overlay hosts keep the bucket's records, and a reader proves a key and checks every blob against its hash.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#9aa3b5"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#5b93f5"/>
+    </marker>
+    <style>
+      .box { fill: #14171e; stroke: #4a5366; stroke-width: 1.5; }
+      .node { fill: #0b1426; stroke: #5b93f5; stroke-width: 1.5; }
+      .key { fill: #2f6fde; }
+      .h { font-size: 15px; font-weight: 650; fill: #eef1f7; }
+      .s { font-size: 12.5px; fill: #b4bccb; }
+      .w { font-size: 15px; font-weight: 650; fill: #ffffff; }
+      .wb { font-size: 12px; font-weight: 500; fill: #ffffff; }
+      .lab { font-size: 12px; fill: #b4bccb; }
+      .line { stroke: #9aa3b5; stroke-width: 1.6; fill: none; }
+      .plane { stroke: #5b93f5; stroke-width: 2.4; fill: none; }
+    </style>
+  </defs>
+  <rect width="960" height="400" fill="#000000"/>
+
+  <!-- writer -->
+  <rect class="box" x="24" y="157" width="140" height="86" rx="12"/>
+  <text class="h" x="40" y="187">Writer</text>
+  <text class="s" x="40" y="207">bstore put or</text>
+  <text class="s" x="40" y="224">any S3 tool</text>
+  <path class="line" d="M164 200H196" marker-end="url(#a)"/>
+
+  <!-- bstore client -->
+  <rect class="key" x="200" y="150" width="190" height="100" rx="12"/>
+  <text class="w" x="216" y="180">bstore</text>
+  <text class="wb" x="216" y="202">command or S3 gateway:</text>
+  <text class="wb" x="216" y="219">puts once, names a bounty,</text>
+  <text class="wb" x="216" y="236">challenges, pays by rank</text>
+
+  <!-- plane -->
+  <path class="plane" d="M390 200H430V96H470" marker-end="url(#b)"/>
+  <path class="plane" d="M430 200V304H470" marker-end="url(#b)"/>
+  <text class="lab" x="444" y="196">once, over the multicast plane,</text>
+  <text class="lab" x="444" y="212">to every provider of the bucket</text>
+
+  <!-- providers -->
+  <rect class="node" x="474" y="40" width="210" height="112" rx="14"/>
+  <text class="h" x="490" y="66">Storage provider</text>
+  <text class="s" x="490" y="90">checks and holds the bytes,</text>
+  <text class="s" x="490" y="107">advertises on chain,</text>
+  <text class="s" x="490" y="124">proves when challenged</text>
+
+  <rect class="node" x="474" y="248" width="210" height="112" rx="14"/>
+  <text class="h" x="490" y="274">Storage provider</text>
+  <text class="s" x="490" y="298">another operator,</text>
+  <text class="s" x="490" y="315">its own price</text>
+
+  <!-- hosts -->
+  <rect class="box" x="200" y="292" width="170" height="76" rx="12"/>
+  <text class="h" x="216" y="320">Overlay hosts</text>
+  <text class="s" x="216" y="340">keep the bucket's</text>
+  <text class="s" x="216" y="356">public records</text>
+  <path class="line" d="M285 250V288" marker-end="url(#a)"/>
+  <text class="lab" x="295" y="275">signed entry</text>
+  <path class="line" d="M474 344H374" marker-end="url(#a)"/>
+  <text class="lab" x="424" y="336" text-anchor="middle">advertisement</text>
+
+  <!-- reader -->
+  <rect class="box" x="790" y="150" width="150" height="100" rx="12"/>
+  <text class="h" x="806" y="180">Reader</text>
+  <text class="s" x="806" y="202">proves the key,</text>
+  <text class="s" x="806" y="219">checks every blob</text>
+  <text class="s" x="806" y="236">against its hash</text>
+  <path class="line" d="M684 96H865V146" marker-end="url(#a)"/>
+  <path class="line" d="M684 304H865V254" marker-end="url(#a)"/>
+  <text class="lab" x="700" y="86">blobs, on request</text>
+
+  <text class="lab" x="24" y="390">The first K providers to pass a sampled proof are paid by the writer's own transaction. Every record is mined, so anyone can check it.</text>
+</svg>
