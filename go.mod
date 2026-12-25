@@ -9,9 +9,9 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2
 	github.com/aws/smithy-go v1.31.2
 	github.com/bsv-blockchain/go-sdk v1.7.11
-	github.com/lightwebinc/bcommon v0.60.0
+	github.com/lightwebinc/bcommon v0.67.1
 	github.com/lightwebinc/bcommon/devkit v0.3.0
-	github.com/lightwebinc/borg v0.16.0
+	github.com/lightwebinc/borg v0.17.0
 	github.com/minio/crc64nvme v1.1.1
 )
 
