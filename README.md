@@ -30,6 +30,8 @@ set their own price per gigabyte per day. The bytes travel once, over a
 multicast plane, to every provider of the bucket, however many there are.
 bstore promises less and proves more.
 
+![A writer puts an object once through bstore, the multicast plane carries it to every storage provider, and a reader checks every byte](docs/figures/storage-market.svg)
+
 > The TypeScript host module under `host/` is frozen: bug fixes only. New behavior goes to its Go twin under `module/`, written to bcommon's `module` contract and mounted by a Go overlay engine, [overlay-engine](https://github.com/lightwebinc/overlay-engine) ([docs/host.md](docs/host.md#the-go-module)). The `bstore-host` image runs the TypeScript module.
 
 ## Why a market
@@ -47,22 +49,6 @@ bstore promises less and proves more.
 | Bytes delivered once | A put is carried over the multicast plane once; every subscribed provider receives the same bytes. Ten providers cost the writer one send. |
 
 ## How it works
-
-```mermaid
-flowchart LR
-  W["Writer<br/>bstore put or S3"] -->|"entry + bounty<br/>(mined hold output)"| H["Overlay hosts<br/>records topic"]
-  W -->|"pieces, once<br/>(multicast plane)"| P1["Provider A"]
-  W --> P2["Provider B"]
-  W --> P3["Provider C"]
-  P1 -->|"advertisement<br/>(mined)"| H
-  P2 --> H
-  P3 --> H
-  W -->|"settlement challenge<br/>(sampled proof)"| P1
-  W --> P2
-  W -->|"pays first K to pass<br/>(one transaction)"| C[("BSV chain")]
-  R["Reader<br/>bstore get or S3"] -->|"proven key"| H
-  R -->|"blobs, held to their hashes"| P2
-```
 
 1. **An object is a CHIRP closure** (BRC-167): 4 MiB blobs under a root
    node whose hash names the object everywhere. Pieces go to every provider
