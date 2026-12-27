@@ -52,11 +52,14 @@ const (
 const usageText = `usage: bstore [global flags] <command> [flags] [arguments]
 
 an identity (a home):
-  init [-network main|test|regtest] -hosts URLS [flags]
+  init [-network main|test|regtest] -hosts URLS [-wallet wire:URL] [flags]
                               create the home: wallet and config.json
   fund                        print the fund address and the pool
   fund -beef FILE             import a payment you sent to the fund address, as your wallet's BEEF
   fund -txid TXID             import a mined payment you sent to the fund address
+  fund -from-wallet SATS [-wallet URL]
+                              have a BRC-100 wallet on this machine pay the fund address;
+                              the payment is imported once mined
   fund -blocks N              coinbase: only on a regtest chain you run (development and tests);
                               mine N blocks to the fund address
   fund -from H [-to H]        coinbase: only on a regtest chain you run (development and tests);

@@ -14,8 +14,8 @@ go build -o bstore ./cmd/bstore
 
 | Verb | Does |
 | --- | --- |
-| `init`, `fund`, `doctor`, `terms` | make a home, fund it, check that everything answers, read a provider's or a host's terms |
-| `bucket new`, `bucket add`, `anchor` | the owner: make a bucket, name one you do not own, fold entries into the next token |
+| `init`, `fund`, `withdraw`, `doctor`, `terms` | make a home, fund it, pay its free coin back to a wallet, check that everything answers, read a provider's or a host's terms |
+| `bucket new`, `bucket add`, `bucket list`, `anchor` | the owner: make a bucket, name one you do not own, list the buckets the home knows, fold entries into the next token |
 | `put`, `rm`, `cp` | a writer: publish, delete, copy |
 | `holds`, `settle`, `reclaim` | the hold race: watch it, pay the winners, take back a bounty nobody won |
 | `get`, `ls` | a reader: a verified file, a proven listing |
