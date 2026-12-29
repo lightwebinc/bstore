@@ -366,6 +366,11 @@ func (p *Publisher) holdOf(r *Race) (*HoldRecord, error) {
 // then, so a race that cannot be judged costs a step an hour, not one a
 // pass. A retired race (its key deleted) is never stepped.
 func (p *Publisher) Step(ctx context.Context, r *Race, o RaceOptions) error {
+	if o.Fetch == nil {
+		// Refused before anything is drawn or saved: a buyer's missing
+		// client must not be charged to a provider's draws.
+		return ErrNoFetch
+	}
 	if !r.Open() || r.Retired != "" {
 		return nil
 	}

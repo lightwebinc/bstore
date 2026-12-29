@@ -137,8 +137,7 @@ func (p *Publisher) NewRequest(ctx context.Context, ch *Challenge) (*storerec.Re
 // Challenge runs one challenge; fetch is the caller's client for the
 // tested URL and is required. An error is the buyer's own (no fetch
 // client, no tip, a price over the budget, a request it cannot build);
-// everything the
-// answerer did or did not do is the result's outcome.
+// everything the answerer did or did not do is the result's outcome.
 func (p *Publisher) Challenge(ctx context.Context, ch *Challenge, fetch *http.Client) (*ChallengeResult, error) {
 	if fetch == nil {
 		return nil, ErrNoFetch

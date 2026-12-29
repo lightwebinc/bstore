@@ -21,3 +21,12 @@ func TestChallengeRefusesNilClient(t *testing.T) {
 		t.Fatalf("nil client: got %v, %v; want ErrNoFetch", res, err)
 	}
 }
+
+// A race stepped with no fetch client is refused before the race is
+// touched: no draw is made or saved.
+func TestStepRefusesNilClient(t *testing.T) {
+	p := &Publisher{}
+	if err := p.Step(context.Background(), nil, RaceOptions{}); !errors.Is(err, ErrNoFetch) {
+		t.Fatalf("nil client: got %v; want ErrNoFetch", err)
+	}
+}
