@@ -35,7 +35,7 @@ func TestDeleteRetiresTheKeysRaces(t *testing.T) {
 	if _, err := os.Stat(r.p.retirePath()); err != nil {
 		t.Fatal("the delete is not recorded for the next pass")
 	}
-	o := RaceOptions{Window: time.Hour}
+	o := RaceOptions{Fetch: testFetch, Window: time.Hour}
 	r.p.RaceTick(r.ctx, o)
 	g, err := r.p.Race(gone.Entry)
 	if err != nil || g.State != RaceClosed || g.Retired == "" {
@@ -102,7 +102,7 @@ func TestDeleteSettlesARaceWithTPassed(t *testing.T) {
 	if _, err := r.p.Delete(r.ctx, testBucket, sha256.Sum256([]byte("id")), "k", time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	r.p.RaceTick(r.ctx, RaceOptions{Window: time.Hour})
+	r.p.RaceTick(r.ctx, RaceOptions{Fetch: testFetch, Window: time.Hour})
 	got, _ := r.p.Race(race.Entry)
 	if got.Retired == "" || got.Settlement == nil || (got.State != RaceSettling && got.State != RaceSettled) {
 		t.Fatalf("after the delete: %s %q settlement %v", got.State, got.Retired, got.Settlement != nil)
@@ -119,7 +119,7 @@ func TestDeleteLeavesALaterPut(t *testing.T) {
 		t.Fatal(err)
 	}
 	race := r.put("k", Bounty{Satoshis: 4000, T: 2, K: 2, Retention: 3600, DeadlineBlocks: 500, CheckC: 30})
-	r.p.RaceTick(r.ctx, RaceOptions{Window: time.Hour})
+	r.p.RaceTick(r.ctx, RaceOptions{Fetch: testFetch, Window: time.Hour})
 	if got, _ := r.p.Race(race.Entry); got.State != RaceOpen || got.Retired != "" {
 		t.Fatalf("a put made after the delete: %s %q", got.State, got.Retired)
 	}
@@ -160,7 +160,7 @@ func TestUnjudgeableRaceBacksOff(t *testing.T) {
 		}
 		return n
 	}
-	o := RaceOptions{Window: time.Hour}
+	o := RaceOptions{Fetch: testFetch, Window: time.Hour}
 	r.p.RaceTick(r.ctx, o)
 	got, _ := r.p.Race(race.Entry)
 	if got.Fails != 1 || got.RetryAt < time.Now().Add(50*time.Second).Unix() {
@@ -216,7 +216,7 @@ func TestRacePassReadsTheTipOnce(t *testing.T) {
 		races = append(races, &Race{Entry: strings.Repeat(fmt.Sprintf("%02x", i), 32), State: RaceOpen,
 			entry: &storerec.Entry{Hold: &storerec.Hold{Deadline: 50}}})
 	}
-	p.stepOpen(withTickTip(context.Background()), races, RaceOptions{Parallel: 4})
+	p.stepOpen(withTickTip(context.Background()), races, RaceOptions{Fetch: testFetch, Parallel: 4})
 	if n := tip.n.Load(); n != 1 {
 		t.Fatalf("%d reads of the tip for 20 races", n)
 	}
@@ -227,7 +227,7 @@ func TestRacePassReadsTheTipOnce(t *testing.T) {
 	}
 	// Outside a pass every caller reads the tip itself.
 	p.stepOpen(context.Background(), []*Race{{Entry: strings.Repeat("ee", 32), State: RaceOpen,
-		entry: &storerec.Entry{Hold: &storerec.Hold{Deadline: 50}}}}, RaceOptions{})
+		entry: &storerec.Entry{Hold: &storerec.Hold{Deadline: 50}}}}, RaceOptions{Fetch: testFetch})
 	if n := tip.n.Load(); n != 2 {
 		t.Fatalf("%d reads of the tip after a step outside a pass", n)
 	}

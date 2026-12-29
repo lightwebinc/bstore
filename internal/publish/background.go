@@ -37,6 +37,10 @@ func (r *Race) Remitted() bool {
 // races that are over to races/done/: its cost follows the live races,
 // not every bounty this identity ever set.
 func (p *Publisher) RaceTick(ctx context.Context, o RaceOptions) int {
+	if o.Fetch == nil {
+		p.cfg.Logf("races: %v", ErrNoFetch)
+		return 0
+	}
 	ctx = withTickTip(ctx)
 	races, err := p.racesForTick()
 	if err != nil {

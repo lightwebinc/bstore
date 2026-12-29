@@ -135,7 +135,7 @@ func TestJudgeChallengesAWaveAtOnce(t *testing.T) {
 	}
 	tip, _ := r.p.bestHeader(r.ctx)
 	start := time.Now()
-	if err := r.p.judge(r.ctx, race, tip.Height, RaceOptions{}); err != nil {
+	if err := r.p.judge(r.ctx, race, tip.Height, RaceOptions{Fetch: testFetch}); err != nil {
 		t.Fatal(err)
 	}
 	took := time.Since(start)
@@ -607,7 +607,7 @@ func TestRaceTickSettlesAndReclaims(t *testing.T) {
 	if err := r.p.saveRace(won); err != nil {
 		t.Fatal(err)
 	}
-	o := RaceOptions{Window: time.Hour}
+	o := RaceOptions{Fetch: testFetch, Window: time.Hour}
 	// A pass sends the settlement and does not wait for its block: the
 	// next pass, once a block holds it, sees it mined.
 	r.p.RaceTick(r.ctx, o)

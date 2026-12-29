@@ -163,7 +163,8 @@ type RaceOptions struct {
 	// Budget is the most paid for one settlement challenge a provider does
 	// not answer free; zero pays nothing.
 	Budget uint64
-	// Fetch reaches advertised URLs for by-reference samples.
+	// Fetch reaches advertised URLs for by-reference samples. It is
+	// required: a challenge with none is refused (ErrNoFetch).
 	Fetch *http.Client
 	// Publish publishes failed challenges as outcome records.
 	Publish bool
@@ -365,6 +366,11 @@ func (p *Publisher) holdOf(r *Race) (*HoldRecord, error) {
 // then, so a race that cannot be judged costs a step an hour, not one a
 // pass. A retired race (its key deleted) is never stepped.
 func (p *Publisher) Step(ctx context.Context, r *Race, o RaceOptions) error {
+	if o.Fetch == nil {
+		// Refused before anything is drawn or saved: a buyer's missing
+		// client must not be charged to a provider's draws.
+		return ErrNoFetch
+	}
 	if !r.Open() || r.Retired != "" {
 		return nil
 	}

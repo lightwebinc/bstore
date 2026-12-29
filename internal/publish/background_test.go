@@ -56,7 +56,7 @@ func TestStepOpenRunsParallel(t *testing.T) {
 			// Settled races and races with a settlement are not stepped.
 			races = append(races, &Race{Entry: strings.Repeat("ee", 32), State: RaceSettled},
 				&Race{Entry: strings.Repeat("ff", 32), State: RaceOpen, Settlement: &SettleRecord{}})
-			p.stepOpen(context.Background(), races, RaceOptions{Parallel: tc.parallel})
+			p.stepOpen(context.Background(), races, RaceOptions{Fetch: testFetch, Parallel: tc.parallel})
 			if tip.most != tc.want {
 				t.Fatalf("at most %d steps at once, want %d", tip.most, tc.want)
 			}
