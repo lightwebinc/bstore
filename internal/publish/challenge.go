@@ -92,6 +92,10 @@ type ChallengeResult struct {
 // ErrNoTip is a buyer with no tip to seed a request from.
 var ErrNoTip = errors.New("publish: the header source did not answer its tip")
 
+// ErrNoFetch is a challenge given no HTTP client to fetch samples with:
+// the caller passes its configured client, there is no default.
+var ErrNoFetch = errors.New("publish: a challenge needs an HTTP client to fetch samples")
+
 // SeedBack is how many blocks below the buyer's tip a request is seeded:
 // an answerer whose headers are a block or two behind still holds the
 // seed, and it stays within the answerer's six-block window for a while.
@@ -130,10 +134,15 @@ func (p *Publisher) NewRequest(ctx context.Context, ch *Challenge) (*storerec.Re
 	return q, raw, nil
 }
 
-// Challenge runs one challenge. An error is the buyer's own (no tip, a
-// price over the budget, a request it cannot build); everything the
+// Challenge runs one challenge; fetch is the caller's client for the
+// tested URL and is required. An error is the buyer's own (no fetch
+// client, no tip, a price over the budget, a request it cannot build);
+// everything the
 // answerer did or did not do is the result's outcome.
 func (p *Publisher) Challenge(ctx context.Context, ch *Challenge, fetch *http.Client) (*ChallengeResult, error) {
+	if fetch == nil {
+		return nil, ErrNoFetch
+	}
 	if ch.Size == 0 {
 		return nil, errors.New("publish: an empty object has no segments to challenge")
 	}
@@ -309,13 +318,6 @@ func (f *segmentFetcher) blobURL(blob uint64) (string, error) {
 	return f.url[:i+1] + chirp.Identifier(f.blobs[blob].Hash), nil
 }
 
-func (f *segmentFetcher) client() *http.Client {
-	if f.hc != nil {
-		return f.hc
-	}
-	return http.DefaultClient
-}
-
 func (f *segmentFetcher) Range(blob, offset, length uint64) ([]byte, error) {
 	f.ranged++
 	u, err := f.blobURL(blob)
@@ -329,7 +331,7 @@ func (f *segmentFetcher) Range(blob, offset, length uint64) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+length-1))
-	res, err := f.client().Do(req)
+	res, err := f.hc.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +365,7 @@ func (f *segmentFetcher) Blob(blob uint64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := f.client().Do(req)
+	res, err := f.hc.Do(req)
 	if err != nil {
 		return nil, err
 	}

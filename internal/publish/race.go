@@ -163,7 +163,8 @@ type RaceOptions struct {
 	// Budget is the most paid for one settlement challenge a provider does
 	// not answer free; zero pays nothing.
 	Budget uint64
-	// Fetch reaches advertised URLs for by-reference samples.
+	// Fetch reaches advertised URLs for by-reference samples. It is
+	// required: a challenge with none is refused (ErrNoFetch).
 	Fetch *http.Client
 	// Publish publishes failed challenges as outcome records.
 	Publish bool

@@ -257,7 +257,7 @@ func TestWindowCloseSettles(t *testing.T) {
 	adA := r.advertise(a, 2_000_000_000, nil)
 	passed(race, a, adA, 1)
 	race.Started = time.Now().Add(-2 * time.Hour).Unix()
-	if err := r.p.Step(r.ctx, race, RaceOptions{Window: time.Hour}); err != nil {
+	if err := r.p.Step(r.ctx, race, RaceOptions{Fetch: testFetch, Window: time.Hour}); err != nil {
 		t.Fatal(err)
 	}
 	rec, err := r.p.Settle(r.ctx, race, false)
@@ -455,6 +455,6 @@ func scriptOf(b []byte) *script.Script {
 
 // challengeAlone is one candidate's step as judge runs it, alone.
 func challengeAlone(ctx context.Context, p *Publisher, race *Race, c *Cand, blobs []chirp.Child, tip uint32) {
-	p.challengeCand(ctx, race, c, blobs, tip, RaceOptions{}, func() error { return p.saveRace(race) },
+	p.challengeCand(ctx, race, c, blobs, tip, RaceOptions{Fetch: testFetch}, func() error { return p.saveRace(race) },
 		func(n PublishedNote) { race.Outcomes = append(race.Outcomes, n) })
 }
