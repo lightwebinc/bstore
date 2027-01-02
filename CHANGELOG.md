@@ -3,7 +3,7 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
-## Unreleased
+## 0.50.2 - 2027-01-02
 
 ### Changed
 
@@ -16,6 +16,8 @@ until 1.0, a minor release may change the configuration.
   anything is drawn, and never falls back to Go's default client to fetch
   samples. The command and the gateway already pass their own client, so
   nothing changes for them.
+- Dependency, toolchain and CI updates, and documentation brought current
+  with the code.
 
 ## 0.50.1 - 2026-12-21
 
