@@ -9,6 +9,8 @@ until 1.0, a minor release may change the configuration.
 
 - Pins bcommon v0.69.0 (was v0.60.0) and borg v0.17.0 (was v0.16.0), the
   latest releases of both.
+- Dependency, toolchain and CI updates, and documentation brought current
+  with the code.
 
 ### Fixed
 
@@ -16,8 +18,6 @@ until 1.0, a minor release may change the configuration.
   anything is drawn, and never falls back to Go's default client to fetch
   samples. The command and the gateway already pass their own client, so
   nothing changes for them.
-- Dependency, toolchain and CI updates, and documentation brought current
-  with the code.
 
 ## 0.50.1 - 2026-12-21
 
